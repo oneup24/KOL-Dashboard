@@ -19,6 +19,7 @@ import { useKol } from "@/context/KolContext";
 import { isDashboardGated } from "@/components/layout/dashboardAccess";
 import PageHeader from "@/components/shared/PageHeader";
 import SectionCard from "@/components/shared/SectionCard";
+import XeroSyncCard from "@/components/settings/XeroSyncCard";
 
 const statusMeta: Record<
   string,
@@ -234,6 +235,8 @@ const SettingsPage = () => {
               ) : null}
             </div>
           </SectionCard>
+
+          <XeroSyncCard />
 
           <SectionCard
             title="Link previews"

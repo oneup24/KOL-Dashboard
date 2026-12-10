@@ -477,6 +477,53 @@ export interface WorkspaceSummary {
   role: WorkspaceRole;
 }
 
+
+// === Xero one-way sync (Milestone 3) ===
+
+/**
+ * The connection state the dashboard is allowed to know about.
+ *
+ * Tokens never appear here: they live only in the database, are reachable
+ * only by the Edge Functions, and are never sent to a browser.
+ */
+export interface XeroConnectionStatus {
+  connected: boolean;
+  tenantName: string | null;
+  connectedAt: string | null;
+  /**
+   * True when Xero is not usable yet — either the server-side secrets are
+   * missing or no tenant has been linked. The UI says so plainly instead
+   * of pretending a push went to Xero.
+   */
+  dryRun: boolean;
+}
+
+export type XeroSyncDirection = "push_to_xero" | "webhook_paid";
+
+export type XeroSyncStatus = "success" | "error" | "dry_run";
+
+/** One row of the server-side sync audit trail. */
+export interface XeroSyncLogEntry {
+  id: string;
+  workspaceId: string;
+  settlementId: string;
+  direction: XeroSyncDirection;
+  status: XeroSyncStatus;
+  xeroInvoiceId?: string;
+  errorMessage?: string;
+  createdAt: string;
+}
+
+/** The outcome of pushing one settlement towards Xero. */
+export interface XeroPushResult {
+  ok: boolean;
+  dryRun: boolean;
+  /** The Xero invoice id, or the DRY-XERO reference in dry-run mode. */
+  xeroRef?: string;
+  /** A short reason when ok is false. Never contains a token. */
+  error?: string;
+}
+
 // === Messaging ===
 
 export type MessageChannel = "whatsapp" | "messenger" | "email" | "copy";
