@@ -11,6 +11,9 @@ import {
 import { seedCampaigns } from "@/data/mockData";
 import { DEFAULT_PROMO_CODE_TEMPLATE } from "@/data/promoCode";
 import { useSheets } from "@/context/SheetsContext";
+import { isSupabaseConfigured } from "@/lib/supabase";
+import { createWorkspaceRepo } from "@/services/supabaseRepo";
+import { reportSyncIssue, useActiveWorkspaceId } from "@/lib/workspaceStore";
 import type {
   Campaign,
   CampaignAudience,
@@ -121,6 +124,39 @@ const uniqueCampaignCode = (base: string, existing: Campaign[]): string => {
   return `${base}${i}`;
 };
 
+/**
+ * Applies a campaign edit, including the two uniqueness rules: the slug
+ * follows the name, and the campaign code has to stay unique because it
+ * feeds the promo codes.
+ *
+ * The same rules run for the screen and for the database, so a rename
+ * never shows a new slug on screen while the workspace keeps the old one.
+ */
+const applyCampaignRules = (
+  current: Campaign,
+  others: Campaign[],
+  partial: Partial<Campaign>,
+): Campaign => {
+  const merged: Campaign = { ...current, ...partial };
+  // Re-slug if name changed (preserves URL continuity for old slugs in
+  // the wild — only when name actually changed)
+  if (partial.name && partial.name !== current.name) {
+    const base = slugify(partial.name);
+    if (base) merged.slug = uniqueSlug(base, others);
+  }
+  // The campaign code feeds the promo codes, so it has to stay unique
+  // across campaigns — the campaign being edited is excluded from the
+  // check (same rule as `addCampaign`).
+  if (typeof partial.campaignCode === "string") {
+    const base = partial.campaignCode.trim().toUpperCase();
+    merged.campaignCode = base
+      ? uniqueCampaignCode(base, others)
+      : current.campaignCode;
+  }
+  merged.updatedAt = new Date().toISOString();
+  return merged;
+};
+
 const nextId = (existing: Campaign[]): number =>
   existing.length === 0 ? 1 : Math.max(...existing.map((c) => c.id)) + 1;
 
@@ -137,9 +173,21 @@ const toDeliverables = (
     .filter((d) => d.type.length > 0);
 
 export const CampaignsProvider = ({ children }: { children: ReactNode }) => {
-  const [campaigns, setCampaigns] = useState<Campaign[]>(seedCampaigns);
+  // In multi-tenant mode the workspace database holds the campaigns — the
+  // demo seed is never shown.
+  const [campaigns, setCampaigns] = useState<Campaign[]>(
+    isSupabaseConfigured ? [] : seedCampaigns,
+  );
   const { snapshot, push, remove: removeRemote, triggerBuild } = useSheets();
   const hydrated = useRef(false);
+  const activeWorkspaceId = useActiveWorkspaceId();
+  const repo = useMemo(
+    () =>
+      isSupabaseConfigured && activeWorkspaceId
+        ? createWorkspaceRepo(activeWorkspaceId)
+        : null,
+    [activeWorkspaceId],
+  );
 
   // Seed from the sheet once, the first time a snapshot arrives. Later
   // refreshes do not clobber local edits — the sheet is the write target,
@@ -149,6 +197,31 @@ export const CampaignsProvider = ({ children }: { children: ReactNode }) => {
     if (snapshot.campaigns.length > 0) setCampaigns(snapshot.campaigns);
     hydrated.current = true;
   }, [snapshot]);
+
+  // Hydrate from the workspace database. The local mode keeps using the
+  // sheet and the seed campaigns.
+  useEffect(() => {
+    if (!repo) {
+      if (isSupabaseConfigured) setCampaigns([]);
+      return;
+    }
+    let cancelled = false;
+    void repo
+      .loadCampaigns()
+      .then((rows) => {
+        if (!cancelled) setCampaigns(rows);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        reportSyncIssue(
+          "campaigns",
+          err instanceof Error ? err.message : "Could not load the campaigns.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repo]);
 
   const addCampaign = useCallback(
     (input: NewCampaignInput): Campaign => {
@@ -222,57 +295,68 @@ export const CampaignsProvider = ({ children }: { children: ReactNode }) => {
       };
       setCampaigns((prev) => [created, ...prev]);
       push("campaigns", created);
+      if (repo) {
+        void repo.saveCampaign(created).catch((err: unknown) => {
+          reportSyncIssue(
+            "campaigns",
+            err instanceof Error ? err.message : "Could not save the campaign.",
+          );
+        });
+      }
       // A new campaign needs its own static link-preview page — the build
       // hook regenerates those.
       triggerBuild();
       return created;
     },
-    [campaigns, push, triggerBuild],
+    [campaigns, push, repo, triggerBuild],
   );
 
   const updateCampaign = useCallback(
     (id: number, partial: Partial<Campaign>) => {
+      // The screen update runs on the latest list, so two edits in the
+      // same tick do not clobber each other.
       setCampaigns((prev) =>
-        prev.map((c) => {
-          if (c.id !== id) return c;
-          const next = { ...c, ...partial };
-          // Re-slug if name changed (preserves URL continuity for old slugs in
-          // the wild — only when name actually changed)
-          if (partial.name && partial.name !== c.name) {
-            const base = slugify(partial.name);
-            if (base) next.slug = uniqueSlug(base, prev.filter((x) => x.id !== id));
-          }
-          // The campaign code feeds the promo codes, so it has to stay unique
-          // across campaigns — the campaign being edited is excluded from the
-          // check (same rule as `addCampaign`).
-          if (typeof partial.campaignCode === "string") {
-            const base = partial.campaignCode.trim().toUpperCase();
-            next.campaignCode = base
-              ? uniqueCampaignCode(base, prev.filter((x) => x.id !== id))
-              : c.campaignCode;
-          }
-          next.updatedAt = new Date().toISOString();
-          return next;
-        }),
+        prev.map((c) =>
+          c.id === id
+            ? applyCampaignRules(c, prev.filter((x) => x.id !== id), partial)
+            : c,
+        ),
       );
+
       const current = campaigns.find((c) => c.id === id);
-      if (current) {
-        push("campaigns", {
-          ...current,
-          ...partial,
-          updatedAt: new Date().toISOString(),
+      if (!current) return;
+      const merged = applyCampaignRules(
+        current,
+        campaigns.filter((c) => c.id !== id),
+        partial,
+      );
+      push("campaigns", merged);
+      if (repo) {
+        void repo.saveCampaign(merged).catch((err: unknown) => {
+          reportSyncIssue(
+            "campaigns",
+            err instanceof Error ? err.message : "Could not save the campaign.",
+          );
         });
       }
     },
-    [campaigns, push],
+    [campaigns, push, repo],
   );
 
   const deleteCampaign = useCallback(
     (id: number) => {
       setCampaigns((prev) => prev.filter((c) => c.id !== id));
       removeRemote("campaigns", id);
+      if (repo) {
+        void repo.deleteCampaign(id).catch((err: unknown) => {
+          reportSyncIssue(
+            "campaigns",
+            err instanceof Error ? err.message : "Could not remove the campaign.",
+          );
+        });
+      }
     },
-    [removeRemote],
+    [removeRemote, repo],
   );
 
   const duplicateCampaign = useCallback(
@@ -295,10 +379,18 @@ export const CampaignsProvider = ({ children }: { children: ReactNode }) => {
       };
       setCampaigns((prev) => [dup, ...prev]);
       push("campaigns", dup);
+      if (repo) {
+        void repo.saveCampaign(dup).catch((err: unknown) => {
+          reportSyncIssue(
+            "campaigns",
+            err instanceof Error ? err.message : "Could not save the campaign.",
+          );
+        });
+      }
       triggerBuild();
       return dup;
     },
-    [campaigns, push, triggerBuild],
+    [campaigns, push, repo, triggerBuild],
   );
 
   const getById = useCallback(

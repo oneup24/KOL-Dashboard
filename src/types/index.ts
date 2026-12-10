@@ -90,6 +90,55 @@ export interface Kol {
   lastContactedAt?: string; // ISO
   posts: KolPostRecord[]; // history across campaigns
   avatar: string;
+  /** Where this creator gets paid. Optional — not every KOL is on the books yet. */
+  payoutDetails?: PayoutDetails;
+}
+
+/**
+ * How money reaches an entity. `fps` covers FPS IDs and mobile numbers;
+ * `bank_transfer` covers a bank account; `cheque` and `other` are manual.
+ */
+export type PayoutMethod = "fps" | "bank_transfer" | "cheque" | "other";
+
+/**
+ * The payout instruction held against an entity. For staff this doubles as
+ * the recurring monthly payout definition.
+ *
+ * This is operational cashflow tracking only — it carries no statutory
+ * payroll meaning. Statutory accounting lives in Xero and the CPA books.
+ */
+export interface PayoutDetails {
+  method: PayoutMethod;
+  accountName: string;
+  accountRef: string; // FPS ID / phone / bank account number
+  bankName?: string;
+  monthlyBaseAmount?: number; // HKD recurring base payout for staff
+  payoutDayOfMonth?: number; // e.g. 28
+}
+
+/**
+ * The unified CRM entity type. `kol` is projected from the existing
+ * `Kol` records (read-only); the other three are stored entities.
+ */
+export type CrmEntityType = "kol" | "client" | "supplier" | "staff";
+
+/**
+ * One row in the unified CRM depot. KOLs appear here as a read-only
+ * projection of the `Kol` master record — never a second copy of it.
+ */
+export interface CrmEntity {
+  id: string; // e.g. "ENT-CLI-001", "ENT-SUP-001", "ENT-STF-001"
+  type: CrmEntityType;
+  name: string;
+  contactPerson?: string;
+  whatsapp: string;
+  email: string;
+  status: "active" | "inactive";
+  tags: string[];
+  notes?: string;
+  payoutDetails?: PayoutDetails;
+  createdAt: string; // ISO
+  updatedAt: string; // ISO
 }
 
 /**
@@ -213,6 +262,55 @@ export interface Campaign {
   updatedAt: string; // ISO — last write, used by the sheet sync
 }
 
+
+/**
+ * The sanitised, public view of a campaign — everything a KOL is allowed
+ * to see on a share link.
+ *
+ * This is deliberately a SEPARATE type from `Campaign`: the internal
+ * record carries the budget, the fee numbers, the manager and the
+ * internal notes, and none of those may ever reach a public page. The
+ * public page works with this type only, so the compiler itself keeps
+ * the internal fields out of reach.
+ */
+export interface PublicCampaign {
+  /** The campaign id as a string — numeric in local mode, a uuid remotely. */
+  id: string;
+  slug: string;
+  name: string;
+  /** Whether the campaign is open to applications. */
+  status: CampaignStatus;
+  productName: string;
+  productUrl: string;
+  productImage: string;
+  productDescription: string;
+  campaignBrief: string;
+  requirements: string[];
+  deliverables: CampaignDeliverable[];
+  /**
+   * Every platform taking part. The public page never sees the single
+   * "primary" platform — that is an internal routing decision.
+   */
+  platforms: Platform[];
+  variants: CampaignVariant[];
+  mandatoryTags: string[];
+  mandatoryMentions: string[];
+  disclosureText: string;
+  /** Whether the fee block is shown to KOLs at all. */
+  feeDisplayEnabled: boolean;
+  /** The wording shown to KOLs. Empty when the fee is not on display. */
+  feeDisplayText: string;
+  applicationDeadline: string;
+  postStartDate: string;
+  postEndDate: string;
+  storeIds: string[];
+  customQuestions: CampaignQuestion[];
+  /**
+   * The pickup region. Only known in local mode — the server never sends
+   * it, so it is optional.
+   */
+  region?: string;
+}
 export interface ReportSummary {
   label: string;
   value: string;
@@ -224,6 +322,7 @@ export type TabId =
   | "overview"
   | "campaigns"
   | "kols"
+  | "settlements"
   | "reports"
   | "applications"
   | "settings";
@@ -294,6 +393,88 @@ export interface Application {
   postType?: string; // e.g. "Reel", "TikTok", "YouTube Long-form", "RED Post"
   postMetrics?: KolPostMetrics;
   paid?: boolean; // fee paid (if campaign has a fee model)
+  /** The settlement raised against this application, if one exists. */
+  settlementId?: string;
+}
+
+// === Operational Settlements ===
+
+/**
+ * What kind of money movement a settlement records.
+ *
+ * `kol_payout` — money out to a creator.
+ * `staff_payout` — money out to a staff member (recurring monthly payout).
+ * `supplier_bill` — money out to a supplier.
+ * `client_invoice` — money in from a client.
+ */
+export type SettlementCategory =
+  | "kol_payout"
+  | "staff_payout"
+  | "supplier_bill"
+  | "client_invoice";
+
+/**
+ * The settlement state machine:
+ *
+ *   draft -> approved -> locked -> synced_to_xero -> paid
+ *
+ * A record is editable only while it is a draft. Once locked, the amount,
+ * the entity and the category are frozen — the ledger has been pushed to
+ * Xero and the numbers must not move underneath it.
+ */
+export type SettlementStatus =
+  | "draft"
+  | "approved"
+  | "locked"
+  | "synced_to_xero"
+  | "paid";
+
+/**
+ * One operational money movement in the settlements ledger.
+ *
+ * This is a cashflow ledger for the founder — it is not a statutory
+ * accounting record. Xero holds the books; this holds the running
+ * position of what has been agreed, locked, pushed and paid.
+ */
+export interface SettlementRecord {
+  id: string; // e.g. "SET-20261210-A1B2"
+  category: SettlementCategory;
+  direction: "in" | "out"; // "in" for client_invoice, "out" for payouts/bills
+  entityType: CrmEntityType;
+  entityId: string; // Kol.id as string OR CrmEntity.id
+  entityName: string;
+  referenceId?: string; // e.g. Application.id or "2026-12" for monthly staff payout
+  description: string;
+  amountHkd: number;
+  currency: "HKD";
+  dueDate?: string; // ISO date
+  status: SettlementStatus;
+  createdAt: string; // ISO
+  approvedAt?: string;
+  approvedBy?: string;
+  lockedAt?: string;
+  xeroRef?: string;
+  paidAt?: string;
+  notes?: string;
+}
+
+
+// === Multi-tenant workspaces (Milestone 2) ===
+
+/**
+ * The role a signed-in user holds inside one workspace.
+ *
+ * `cpa_readonly` is deliberately read-only: the external accountant can
+ * look at the ledger without being able to change a single row.
+ */
+export type WorkspaceRole = "owner" | "admin" | "member" | "cpa_readonly";
+
+/** One workspace the signed-in user belongs to. */
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  slug: string;
+  role: WorkspaceRole;
 }
 
 // === Messaging ===

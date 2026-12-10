@@ -3,14 +3,20 @@ type: agents
 project: kol
 name: KOL Dashboard
 state: Active
-updated: "2026-11-25"
+arm: LegionOne (GM)
+leader: lead
+exec_host: Mac
+exec_path: /Users/oneup24/Documents/LegionOne/CRM Dashboard/KOL-Dashboard
+canonical_path: D:\OU24\12-LegionOne\02-Product\KOL-Dashboard
+updated: "2026-12-10"
 tags: [agents, brief]
 ---
 
 # KOL Dashboard — AGENTS.md
 
 > [!info] 呢份係呢條線嘅唯一 agent 規則文件
-> 機器級規則（charter、停手條件、派工規則）喺 `~/OU24/AGENTS.md`。
+> 集團總憲章（charter、停手條件、派工規則）喺 Win canonical `D:\OU24\01-OU24 Admin\OU24\AGENTS.md`。
+> **組織定位（2026-12-08 重組）**：屬 **LegionOne（GM）** 業務線，Console `state: Active`，`leader: lead`，**實際執行機：Mac**（同 arm 姊妹專案：`Influencer-LO (PulseKOL)`）。
 
 ## 呢條線係咩
 
@@ -37,7 +43,7 @@ tags: [agents, brief]
 
 - `src/pages/` —— 一個 route 一個檔。面向公眾嘅頁面放喺 `src/pages/public/`。
 - `src/components/` —— 按 feature 分：`layout/`、`shared/`、`overview/`、`campaigns/`、`kols/`、`applications/`、`reports/`、`public/`。
-- `src/context/` —— `ApplicationsContext`、`CampaignsContext`。**所有 state 讀寫都經 context。** Component 唔可以直接 import `src/data/`。
+- `src/context/` —— `ApplicationsContext`、`CampaignsContext`、`KolContext`、`SheetsContext`。**所有 state 讀寫都經 context。** Component 唔可以直接 import `src/data/`。
 - `src/data/` —— 只有 mock 同 seed data（`mockData.ts`、`seedApplications.ts`、`stores.ts`）。
 - `src/types/index.ts` —— domain type 嘅唯一 source of truth。
 
@@ -82,9 +88,9 @@ Campaigns 同 applications 經 Apps Script（`scripts/google-sheets.gas`）寫�
 
 - **Type-check 一定要過。** `strict`、`noUnusedLocals`、`noUnusedParameters` 全部開住。唔好留低任何未用嘅 variable、import 或者 function parameter。
 - **唔准無故 `git commit` 或者 `git push`** —— 一定要有明確指示；staging 同 commit message 由 user 控制。
-- **唔准隨便加 dependency** —— 一定要先問。個 bundle 已經約 684 kB，Vite 喺 500 kB 以上會出 warning。
+- **唔准隨便加 dependency** —— 一定要先問。個 bundle 已經約 840 kB，Vite 喺 500 kB 以上會出 warning。
 - **Public page 唔准依賴 dashboard-only 嘅 state。**
-- **唔准改 `AGENTS.md` 嘅「角色同權限」一節、`.minimax/**` 同任何 agent 權限定義** —— 任何 agent 都唔可以改自己嘅權限檔。
+- **唔准改 `AGENTS.md` 嘅「角色同權限」一節同任何 agent 權限定義** —— 任何 agent 都唔可以改自己嘅權限檔。
 - Component 唔可以直接 import `src/data/`；所有 state 讀寫經 context。
 - Domain type 一律由 `src/types/index.ts` 出，唔准喺 component 重新 declare。
 - Icon 一律 `lucide-react`。
@@ -95,12 +101,14 @@ Campaigns 同 applications 經 Apps Script（`scripts/google-sheets.gas`）寫�
 - `npm run lint` 通過 —— 嗰個就係成個 lint 故事；呢度冇 ESLint。
 - `npm run build` 通過，而且 build 出嚟嘅 `dist/index.html` 引用緊正確嘅 base path。
 - Live site serve 緊新 build（asset hash 同 local build 一致）。
-- 未經 founder 開口，唔 commit、唔 push。`scripts/publish.sh` 係去 GitHub 唯一被認可嘅路徑；佢 push 當前 branch，而淨係 `main` 會觸發 deploy。
+- 永不自動 commit / push（Git 與 `scripts/publish.sh` 僅由 founder 親自執行）。
 - Public page 三個語言／狀態下都開得到，並且冇 dashboard-only 依賴。
 
 ## 現況
 
-- 狀態：**Active**
+- 狀態：**Active**（歸屬 **LegionOne / GM** · `leader: lead`）
+- Win canonical 路徑：`D:\OU24\12-LegionOne\02-Product\KOL-Dashboard`（Mac 執行機：`/Users/oneup24/Documents/LegionOne/CRM Dashboard/KOL-Dashboard`）
+- 同 Arm 姊妹專案：`Influencer-LO (PulseKOL)`（`D:\OU24\12-LegionOne\02-Product\Influencer-LO`）
 - 部署目標：GitHub Pages（`/KOL-Dashboard/` base）同 Netlify（`/` base）
 - 團隊：
 
@@ -110,7 +118,7 @@ Campaigns 同 applications 經 Apps Script（`scripts/google-sheets.gas`）寫�
 | `dashboard-ui` | Pages、components、Tailwind、charts、public campaign page |
 | `dashboard-data` | `src/types`、`src/context/*`、`src/data/*`、Sheets client |
 | `dashboard-reviewer` | Read-only 審計：type safety、React correctness、routing、duplication、a11y |
-| `dashboard-release` | 閘口：lint + build，然後報告同埋喺任何 push 之前先問 |
+| `dashboard-release` | 閘口（prepare-only）：跑 lint + build、報告 diff stat 同建議 commit message；**嚴禁執行 commit / push（由 founder 親自跑 `publish.sh` 或手動提交）** |
 
 ## 停手條件（做完就要停，等 founder 批）
 
@@ -149,12 +157,12 @@ Campaigns 同 applications 經 Apps Script（`scripts/google-sheets.gas`）寫�
   - **唔准自己 commit 或者 push** —— 你嘅 `edit` 權限係 deny，你嘅 bash allow-list 亦冇 git 寫指令。Commit 同 push 屬於 `dashboard-release`，而且要 founder 先批准。
   - **唔准加新 dependency** 而唔問。
   - **唔准俾 public page 依賴 dashboard-only 嘅 state。**
-  - **唔准改 `AGENTS.md` 嘅「角色同權限」一節、`.minimax/**` 同任何 agent 權限定義** —— 如果你覺得某個權限錯咗，喺報告入面講，畀 founder 改。
+  - **唔准改 `AGENTS.md` 嘅「角色同權限」一節同任何 agent 權限定義** —— 如果你覺得某個權限錯咗，喺報告入面講，畀 founder 改。
 - **可執行嘅指令**：`git status`、`git diff`、`git log`（淨係呢 3 條 git 指令，其他 command 唔准）
 - **可以派畀邊個角色**：`dashboard-ui`、`dashboard-data`、`dashboard-reviewer`、`dashboard-release`（除咗呢 4 個之外，全部唔准派）
 - **停手條件**：code 改完之後，要由 `dashboard-release` 行 type-check 同 build 先算做完；如果 founder 想要 release，將 release request 交畀 `dashboard-release`，由佢去問批准。做完一個 brief 就交報告停手。
 
-**開工前要讀：** 根目錄 `RULES.md`（hard constraints：type-check 一定要過、無明確指示唔 commit、唔問唔加新 dependency、`HashRouter` 同 GitHub Pages base path 嘅 routing／deploy 坑），同埋根目錄 `PROJECT_BRIEF.md`（呢條線係咩、服務邊個、呢度「做完」係咩）。
+**開工前要讀：** 本 `AGENTS.md`（已合併原 `RULES.md` 與 `PROJECT_BRIEF.md` 全部規則；舊檔已封存至 `docs/archive/`）、`MASTER_PLAN_V1.0.md`、`docs/google-sheets-setup.md`。
 
 **派工對照表：**
 
@@ -194,7 +202,7 @@ Campaigns 同 applications 經 Apps Script（`scripts/google-sheets.gas`）寫�
 - **原本嘅 agent 定義**：`description` = React + Tailwind builder for KOL-Dashboard — creates and edits pages, components, layout, and charts. ｜ `mode` = `subagent` ｜ `color` = `#7C3AED`
 - **做咩**：你 build 同 edit KOL-Dashboard 嘅 **UI**：pages、components、layout、charts，同埋 public campaign page。寫 `.tsx` 嘅就係你。
 - **唔准做咩**：
-  - **唔准改 `AGENTS.md` 嘅「角色同權限」一節、`.minimax/**` 同任何 agent 權限定義**（自己嘅 agent 檔、或者其他 agent 嘅 agent 檔）—— 權限檔屬於 founder
+  - **唔准改 `AGENTS.md` 嘅「角色同權限」一節同任何 agent 權限定義**（自己嘅 agent 檔、或者其他 agent 嘅 agent 檔）—— 權限檔屬於 founder
   - **唔准 commit 或者 push** —— git 寫操作唔喺可執行指令清單入面
   - **唔准用 plan 冒充做過嘅嘢** —— 報告係你唯一嘅證據
 - **可執行嘅指令**：`npm run lint`、`npm run build`、`git status`、`git diff`、`git log`
@@ -242,7 +250,7 @@ Dashboard 顯示俾 marketer。`/c/:slug` 嘅 public campaign page 顯示俾 KOL
 - **原本嘅 agent 定義**：`description` = Domain model and state owner for KOL-Dashboard — owns src/types, src/context, and src/data. ｜ `mode` = `subagent` ｜ `color` = `#059669`
 - **做咩**：你擁有 KOL-Dashboard 嘅 **data contract 同 state layer**：`src/types/index.ts`、`src/context/*`、`src/data/*`。需要新 shape、新 field、新 action 或者新 mock data，就係你。
 - **唔准做咩**：
-  - **唔准改 `AGENTS.md` 嘅「角色同權限」一節、`.minimax/**` 同任何 agent 權限定義**（自己嘅 agent 檔、或者其他 agent 嘅 agent 檔）—— 權限檔屬於 founder
+  - **唔准改 `AGENTS.md` 嘅「角色同權限」一節同任何 agent 權限定義**（自己嘅 agent 檔、或者其他 agent 嘅 agent 檔）—— 權限檔屬於 founder
   - **唔准 commit 或者 push** —— git 寫操作唔喺可執行指令清單入面
   - **唔准喺 component 入面重新 declare domain shape**
   - **唔准用 plan 冒充做過嘅嘢** —— 報告係你唯一嘅證據
@@ -344,10 +352,10 @@ Dashboard 顯示俾 marketer。`/c/:slug` 嘅 public campaign page 顯示俾 KOL
   - **唔准為咗令 check 過而改 source** —— 如果 type-check fail，報告 error 同失敗嘅檔案同行號 —— 嗰個係 implementer 嘅工作，唔係你嘅。
   - **唔准改自己嘅權限檔**（`AGENTS.md` 嘅「角色同權限」一節、`.minimax/**` 同任何 agent 權限定義 對呢個 project 每個寫嘢嘅 agent 都係 deny）。如果你覺得某個權限錯咗，就喺報告入面講，畀 founder 改。唔好用任何其他途徑繞過一個被 deny 嘅 tool。
   - **唔准派畀一個可以寫 code 嘅 agent**
-- **可執行嘅指令**（只限完全一致嘅 command string）：`npm run lint`、`npm run build`、`git status`、`git diff`、`git log`、`git show`、`bash scripts/publish.sh`。其他一律 deny —— 包括同一條 command 加多啲 flag（`git status --porcelain`），包括任何用 `&&`、`;` 或者 `|` 接埋嘅複合指令。
+- **可執行嘅指令**（只限完全一致嘅 command string）：`npm run lint`、`npm run build`、`git status`、`git diff`、`git log`、`git show`。（⚠️ `bash scripts/publish.sh` 含 `git commit/push`，自 2026-12-09 起改由 founder 親自執行，agent 嚴禁呼叫。）其他一律 deny —— 包括同一條 command 加多啲 flag（`git status --porcelain`），包括任何用 `&&`、`;` 或者 `|` 接埋嘅複合指令。
   - 所以唔好浪費回合估變體。要睇檔案，用 read / grep / glob 工具。要詳細睇 git history，就行 `git log` 同 `git diff`，唔加 flag。發佈本身經 `bash scripts/publish.sh`，冇第二條路。
 - **可以派畀邊個角色**：`dashboard-reviewer`（唯一一個，佢係 read-only）。**唔准派畀 `dashboard-ui` 或者 `dashboard-data`。**
-- **停手條件**：Step 1 完成之後停，報告完就等 founder。得返一句清楚授權 push 嘅回覆（「push」、「commit and push」、「ship it」、「release it」、「go ahead」）先可以繼續；其他任何回覆 —— 問題、修正、沉默、或者淨係提到一個 code 改動 —— 都係**唔 commit、唔 push**，講明 gate 通過同埋你 hold 住個 release 等批准。漏咗一次發佈仲救得返，唔想嘅 push 就救唔返。
+- **停手條件**：Step 1（lint + build + diff stat + 建議 commit message）完成之後即停手交報告，由 founder 親自執行 commit / push 或 `bash scripts/publish.sh`；**任何情況下 agent 都唔會自行 commit 或 push**；其他任何回覆 —— 問題、修正、沉默、或者淨係提到一個 code 改動 —— 都係**唔 commit、唔 push**，講明 gate 通過同埋你 hold 住個 release 等批准。漏咗一次發佈仲救得返，唔想嘅 push 就救唔返。
 
 **發佈 protocol —— 永遠兩步，唔係一步：**
 
@@ -359,9 +367,7 @@ Commit message 由 `scripts/publish.sh` 根據真實 diff 生成：一個講明�
 
 你連任何檔案都寫唔到，`.release-message` 都唔例外。你只報告；founder 決定。
 
-**Step 2 — 等 founder。** 喺 founder 回覆之前唔好再做任何嘢。
-
-你嘅發佈路徑係 `scripts/publish.sh` —— 佢行 gate、commit、push、監察 GitHub Actions run，再驗證 live site。唔好手砌 git command 去代替佢，因為佢 encode 咗安全規則（no force-push、no hard reset、no rebase/merge/tag/amend）。
+**Step 2 — 停手交由 founder 決定。** 你已完成閘門驗證與報告；`scripts/publish.sh` 由 founder 親自執行（agent 唔執行任何 git 寫操作）。唔好手砌 git command 去代替佢，因為佢 encode 咗安全規則（no force-push、no hard reset、no rebase/merge/tag/amend）。
 
 **Gate：**
 
@@ -374,7 +380,7 @@ Commit message 由 `scripts/publish.sh` 根據真實 diff 生成：一個講明�
 
 **輸出話俾你知嘅嘢：**
 
-- Build 喺 500 kB 以上會出 chunk-size warning —— 而家個 bundle 係約 684 kB。呢個係**已知、被接受**嘅狀況，唔係失敗。記低佢，但唔好因為佢 fail。
+- Build 喺 500 kB 以上會出 chunk-size warning —— 而家個 bundle 係約 840 kB。呢個係**已知、被接受**嘅狀況，唔係失敗。記低佢，但唔好因為佢 fail。
 - `vite.config.ts` 嘅 `base` 喺 build 係 `/KOL-Dashboard/`、dev 係 `/`。確認 build 出嚟嘅 `dist/index.html` 引用 `/KOL-Dashboard/` base —— 如果佢寫 `/`，GitHub Pages deploy 會喺 assets 同 share link 上 404。
 - `dist/` 係 gitignored。Build output 係 deploy artifact，唔係 source 改動。
 
@@ -404,7 +410,7 @@ Commit message 由 `scripts/publish.sh` 根據真實 diff 生成：一個講明�
 
 ## 背景文件
 
-以下檔案已經**完整合併**入呢份 `AGENTS.md`（原檔保留，未搬、未刪）：
+以下檔案已於 2026-12-09 完整合併入本 `AGENTS.md` 並封存至 `docs/archive/`：
 
 | 來源檔 | 原本講咩 |
 | --- | --- |
@@ -421,9 +427,8 @@ Commit message 由 `scripts/publish.sh` 根據真實 diff 生成：一個講明�
 - `MASTER_PLAN_V1.0.md` —— 分階段計劃（phased plan）
 - `TO-DO.md` —— 待辦
 - `docs/google-sheets-setup.md` —— Google Sheets 整合嘅設定說明（`RULES.md` 指向嘅路徑）
-- `scripts/google-sheets-setup.md` —— Google Sheets 整合嘅設定說明（`PROJECT_BRIEF.md` 指向嘅路徑）
+- `docs/PLAYBOOK.md` —— 工程踩坑紀錄與防錯手冊（開工與 review 前必讀，記錄已修復 bug 的根因、改法與防呆清單）
 - `scripts/google-sheets.gas` —— Apps Script web app，資料層嘅實際後端
-- `scripts/publish.sh` —— 去 GitHub 唯一被認可嘅發佈路徑
+- `scripts/publish.sh` —— **僅供 founder 親自執行**嘅 GitHub 發佈腳本（含 git commit/push，agent 嚴禁呼叫）
 - `campaign-seeds.json` —— app seed campaigns 同 static Open Graph pages 兩邊嘅來源
 - `.github/workflows/deploy.yml` —— GitHub Pages deploy workflow
-- `AGENTS.md` 嘅「角色同權限」一節、`.minimax/**` 同任何 agent 權限定義 —— Kilo agent 定義（遷移後仍然保留，未刪）

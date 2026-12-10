@@ -3,6 +3,7 @@ import { Outlet } from "react-router-dom";
 import Header from "@/components/layout/Header";
 import PageContainer from "@/components/layout/PageContainer";
 import Sidebar from "@/components/layout/Sidebar";
+import SupabaseSyncBanner from "@/components/shared/SupabaseSyncBanner";
 import SyncBanner from "@/components/shared/SyncBanner";
 import { navItems } from "@/data/dashboardMeta";
 
@@ -21,6 +22,7 @@ const DashboardLayout = () => {
           {/* The sync state is never hidden — a write that failed silently
               used to cost the marketer a campaign. */}
           <div className="space-y-4">
+            <SupabaseSyncBanner />
             <SyncBanner />
             <Outlet />
           </div>

@@ -10,6 +10,9 @@ import {
 } from "react";
 import { normaliseHandle, seedKols } from "@/data/seedKols";
 import { useSheets } from "@/context/SheetsContext";
+import { isSupabaseConfigured } from "@/lib/supabase";
+import { createWorkspaceRepo } from "@/services/supabaseRepo";
+import { reportSyncIssue, useActiveWorkspaceId } from "@/lib/workspaceStore";
 import type {
   Kol,
   KolPostRecord,
@@ -80,12 +83,22 @@ const latestPostDate = (posts: KolPostRecord[]): string | undefined =>
   );
 
 export const KolProvider = ({ children }: { children: ReactNode }) => {
-  const [kols, setKols] = useState<Kol[]>(seedKols);
+  // In multi-tenant mode the workspace database holds the records — the
+  // demo seed is never shown.
+  const [kols, setKols] = useState<Kol[]>(isSupabaseConfigured ? [] : seedKols);
   // Guards against two records being created in the same tick, where the
   // state update has not been flushed yet.
   const assignedIds = useRef<Set<number>>(new Set());
   const { snapshot, push, remove: removeRemote } = useSheets();
   const hydrated = useRef(false);
+  const activeWorkspaceId = useActiveWorkspaceId();
+  const repo = useMemo(
+    () =>
+      isSupabaseConfigured && activeWorkspaceId
+        ? createWorkspaceRepo(activeWorkspaceId)
+        : null,
+    [activeWorkspaceId],
+  );
 
   // Seed from the sheet once, the first time a snapshot arrives. Later
   // refreshes do not clobber local edits — the sheet is the write target,
@@ -95,6 +108,31 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
     if (snapshot.kols.length > 0) setKols(snapshot.kols);
     hydrated.current = true;
   }, [snapshot]);
+
+  // Hydrate from the workspace database. The local mode keeps using the
+  // sheet and the seed records.
+  useEffect(() => {
+    if (!repo) {
+      if (isSupabaseConfigured) setKols([]);
+      return;
+    }
+    let cancelled = false;
+    void repo
+      .loadKols()
+      .then((rows) => {
+        if (!cancelled) setKols(rows);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        reportSyncIssue(
+          "kols",
+          err instanceof Error ? err.message : "Could not load the KOL records.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repo]);
 
   const addKol = useCallback(
     (input: NewKolInput): Kol => {
@@ -130,9 +168,17 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
 
       setKols((prev) => [...prev, created]);
       push("kols", created);
+      if (repo) {
+        void repo.saveKol(created).catch((err: unknown) => {
+          reportSyncIssue(
+            "kols",
+            err instanceof Error ? err.message : "Could not save the KOL.",
+          );
+        });
+      }
       return created;
     },
-    [kols, push],
+    [kols, push, repo],
   );
 
   const updateKol = useCallback(
@@ -141,17 +187,36 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
         prev.map((k) => (k.id === id ? { ...k, ...partial } : k)),
       );
       const current = kols.find((k) => k.id === id);
-      if (current) push("kols", { ...current, ...partial });
+      if (current) {
+        const merged: Kol = { ...current, ...partial };
+        push("kols", merged);
+        if (repo) {
+          void repo.saveKol(merged).catch((err: unknown) => {
+            reportSyncIssue(
+              "kols",
+              err instanceof Error ? err.message : "Could not save the KOL.",
+            );
+          });
+        }
+      }
     },
-    [kols, push],
+    [kols, push, repo],
   );
 
   const removeKol = useCallback(
     (id: number) => {
       setKols((prev) => prev.filter((k) => k.id !== id));
       removeRemote("kols", id);
+      if (repo) {
+        void repo.deleteKol(id).catch((err: unknown) => {
+          reportSyncIssue(
+            "kols",
+            err instanceof Error ? err.message : "Could not remove the KOL.",
+          );
+        });
+      }
     },
-    [removeRemote],
+    [removeRemote, repo],
   );
 
   const findByHandle = useCallback(
@@ -179,10 +244,19 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
       );
       const current = kols.find((k) => k.id === kolId);
       if (current) {
-        push("kols", { ...current, posts: [post, ...current.posts] });
+        const merged: Kol = { ...current, posts: [post, ...current.posts] };
+        push("kols", merged);
+        if (repo) {
+          void repo.saveKol(merged).catch((err: unknown) => {
+            reportSyncIssue(
+              "kols",
+              err instanceof Error ? err.message : "Could not save the post.",
+            );
+          });
+        }
       }
     },
-    [kols, push],
+    [kols, push, repo],
   );
 
   /**
@@ -209,9 +283,20 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
         prev.map((k) => (k.id === kolId ? { ...k, lastContactedAt: now } : k)),
       );
       const current = kols.find((k) => k.id === kolId);
-      if (current) push("kols", { ...current, lastContactedAt: now });
+      if (current) {
+        const merged: Kol = { ...current, lastContactedAt: now };
+        push("kols", merged);
+        if (repo) {
+          void repo.saveKol(merged).catch((err: unknown) => {
+            reportSyncIssue(
+              "kols",
+              err instanceof Error ? err.message : "Could not save the KOL.",
+            );
+          });
+        }
+      }
     },
-    [kols, push],
+    [kols, push, repo],
   );
 
   const value = useMemo(

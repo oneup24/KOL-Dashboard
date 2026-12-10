@@ -1,0 +1,587 @@
+
+import { supabase, type SupabaseClient } from "@/lib/supabase";
+import type {
+  Application,
+  ApplicationStatus,
+  Campaign,
+  CampaignStatus,
+  CrmEntity,
+  CrmEntityType,
+  Kol,
+  KolPostRecord,
+  KolSource,
+  KolStatus,
+  KolTier,
+  PayoutDetails,
+  Platform,
+  SettlementRecord,
+} from "@/types";
+
+/**
+ * The Postgres side of the dashboard.
+ *
+ * HOW THE IDS WORK
+ * ----------------
+ * The database keys every row with a uuid, but the dashboard's domain
+ * model has been around longer than the database and uses human codes
+ * ("ENT-CLI-001") and numbers (a KOL id, a campaign id).
+ *
+ * Rather than rewriting that model, each row carries a `legacy_id`
+ * column holding the old numeric id, and the human codes stay in
+ * `code`. The uuids are used for the foreign keys between tables, and
+ * `legacy_id` is what the dashboard reads and writes. Both are stable:
+ * a promo code embeds a KOL id, so that number must never move.
+ *
+ * The `payload` jsonb column on campaigns and applications holds the
+ * full domain record, so a field without a dedicated column still
+ * survives a round trip.
+ */
+
+// === Row shapes ===
+
+interface CrmEntityRow {
+  id: string;
+  workspace_id: string;
+  code: string;
+  legacy_id: number | null;
+  type: string;
+  name: string;
+  contact_person: string | null;
+  whatsapp: string;
+  email: string;
+  status: string;
+  tags: string[] | null;
+  notes: string | null;
+  payout_details: PayoutDetails | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface KolProfileRow {
+  entity_id: string;
+  workspace_id: string;
+  handle: string;
+  primary_platform: string;
+  platforms: string[] | null;
+  followers: number;
+  er: number | null;
+  tier: string;
+  rate_card: string;
+  source: string;
+  rating: number;
+  niches: string[] | null;
+  region: string;
+  avatar: string;
+  last_contacted_at: string | null;
+  posts: KolPostRecord[] | null;
+}
+
+interface CampaignRow {
+  id: string;
+  workspace_id: string;
+  slug: string;
+  name: string;
+  status: string;
+  payload: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ApplicationRow {
+  id: string;
+  workspace_id: string;
+  campaign_id: string;
+  kol_entity_id: string;
+  status: string;
+  payload: Record<string, unknown> | null;
+  settlement_id: string | null;
+  applied_at: string;
+  updated_at: string;
+}
+
+interface SettlementRow {
+  id: string;
+  workspace_id: string;
+  category: string;
+  direction: string;
+  entity_type: string;
+  entity_id: string;
+  entity_name: string;
+  reference_id: string | null;
+  description: string;
+  amount_hkd: number | string;
+  currency: string;
+  due_date: string | null;
+  status: string;
+  approved_at: string | null;
+  approved_by: string | null;
+  locked_at: string | null;
+  xero_ref: string | null;
+  paid_at: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// === Small helpers ===
+
+const asRows = <T,>(data: unknown): T[] =>
+  Array.isArray(data) ? (data as T[]) : [];
+
+/**
+ * Writes are queued per workspace.
+ *
+ * Creating a KOL and then an application against it is two writes, and the
+ * second one looks the KOL up by its legacy id. Running them at the same
+ * time would let the lookup happen before the insert was committed, so
+ * every write waits for the one before it. The chain is kept per
+ * workspace, so two workspaces never block each other.
+ */
+const writeQueues = new Map<string, Promise<unknown>>();
+
+const enqueue = <T,>(workspaceId: string, task: () => Promise<T>): Promise<T> => {
+  const previous = writeQueues.get(workspaceId) ?? Promise.resolve();
+  const next = previous.then(task, task);
+  writeQueues.set(
+    workspaceId,
+    next.catch(() => undefined),
+  );
+  return next;
+};
+
+const requireClient = (): SupabaseClient => {
+  if (!supabase) {
+    throw new Error("Supabase is not configured — the dashboard is in local mode.");
+  }
+  return supabase;
+};
+
+/** A readable message for a PostgREST failure. */
+const describe = (error: { message: string } | null, fallback: string): string =>
+  error ? error.message : fallback;
+
+/**
+ * The human code for a KOL row. Both this module and the server-side
+ * `public-apply` function derive it the same way, so the two never
+ * create two rows for the same creator.
+ */
+export const kolEntityCode = (handle: string): string =>
+  "KOL-" +
+  handle
+    .trim()
+    .toLowerCase()
+    .replace(/^@/, "")
+    .replace(/\s+/g, "")
+    .replace(/[^a-z0-9]/g, "-");
+
+const kolStatusFromDb = (status: string): KolStatus =>
+  status === "blacklist" ? "blacklist" : status === "prospect" ? "prospect" : "active";
+
+// === Row -> domain ===
+
+const entityFromRow = (row: CrmEntityRow): CrmEntity => ({
+  id: row.code,
+  type: row.type as CrmEntityType,
+  name: row.name,
+  contactPerson: row.contact_person ?? undefined,
+  whatsapp: row.whatsapp ?? "",
+  email: row.email ?? "",
+  status: row.status === "active" ? "active" : "inactive",
+  tags: row.tags ?? [],
+  notes: row.notes ?? undefined,
+  payoutDetails: row.payout_details ?? undefined,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+const kolFromRows = (profile: KolProfileRow, entity: CrmEntityRow | undefined): Kol => ({
+  id: entity?.legacy_id ?? 0,
+  name: entity?.name ?? profile.handle,
+  handle: profile.handle,
+  platforms: (profile.platforms?.length ? profile.platforms : [profile.primary_platform]) as Platform[],
+  primaryPlatform: profile.primary_platform as Platform,
+  followers: profile.followers ?? 0,
+  er: Number(profile.er ?? 0),
+  whatsapp: entity?.whatsapp ?? "",
+  email: entity?.email ?? "",
+  niches: profile.niches ?? [],
+  region: profile.region ?? "HK",
+  tier: (profile.tier ?? "Micro") as KolTier,
+  rateCard: profile.rate_card ?? "$0",
+  source: (profile.source ?? "other") as KolSource,
+  status: kolStatusFromDb(entity?.status ?? "active"),
+  rating: profile.rating ?? 0,
+  tags: entity?.tags ?? [],
+  notes: entity?.notes ?? undefined,
+  dateAdded: entity?.created_at ?? new Date().toISOString(),
+  lastContactedAt: profile.last_contacted_at ?? undefined,
+  posts: profile.posts ?? [],
+  avatar: profile.avatar ?? "",
+  payoutDetails: entity?.payout_details ?? undefined,
+});
+
+const campaignFromRow = (row: CampaignRow): Campaign => {
+  const payload = (row.payload ?? {}) as Partial<Campaign>;
+  return {
+    ...(payload as Campaign),
+    id: typeof payload.id === "number" ? payload.id : 0,
+    slug: row.slug,
+    name: row.name,
+    status: row.status as CampaignStatus,
+    updatedAt: row.updated_at,
+  };
+};
+
+const applicationFromRow = (row: ApplicationRow): Application => {
+  const payload = (row.payload ?? {}) as Partial<Application>;
+  return {
+    ...(payload as Application),
+    id: row.id,
+    status: row.status as ApplicationStatus,
+    settlementId: row.settlement_id ?? payload.settlementId,
+    appliedAt: row.applied_at,
+    updatedAt: row.updated_at,
+  };
+};
+
+const settlementFromRow = (row: SettlementRow): SettlementRecord => ({
+  id: row.id,
+  category: row.category as SettlementRecord["category"],
+  direction: row.direction as SettlementRecord["direction"],
+  entityType: row.entity_type as CrmEntityType,
+  entityId: row.entity_id,
+  entityName: row.entity_name,
+  referenceId: row.reference_id ?? undefined,
+  description: row.description,
+  // Postgres returns `numeric` as a string — it is a number here.
+  amountHkd: Number(row.amount_hkd ?? 0),
+  currency: "HKD",
+  dueDate: row.due_date ?? undefined,
+  status: row.status as SettlementRecord["status"],
+  createdAt: row.created_at,
+  approvedAt: row.approved_at ?? undefined,
+  approvedBy: row.approved_by ?? undefined,
+  lockedAt: row.locked_at ?? undefined,
+  xeroRef: row.xero_ref ?? undefined,
+  paidAt: row.paid_at ?? undefined,
+  notes: row.notes ?? undefined,
+});
+
+// === Repository ===
+
+export interface WorkspaceRepo {
+  /** The workspace every statement in this repository is scoped to. */
+  readonly workspaceId: string;
+
+  loadEntities(): Promise<CrmEntity[]>;
+  saveEntity(entity: CrmEntity): Promise<void>;
+  deleteEntity(code: string): Promise<void>;
+
+  loadSettlements(): Promise<SettlementRecord[]>;
+  saveSettlement(settlement: SettlementRecord): Promise<void>;
+
+  loadKols(): Promise<Kol[]>;
+  saveKol(kol: Kol): Promise<void>;
+  deleteKol(kolId: number): Promise<void>;
+
+  loadCampaigns(): Promise<Campaign[]>;
+  saveCampaign(campaign: Campaign): Promise<void>;
+  deleteCampaign(campaignId: number): Promise<void>;
+
+  loadApplications(): Promise<Application[]>;
+  saveApplication(application: Application): Promise<void>;
+}
+
+/**
+ * Builds a repository bound to one workspace.
+ *
+ * Every statement carries the workspace id, and row level security
+ * checks the membership again on the server — the two must agree, so a
+ * bug in this file cannot reach another tenant's rows.
+ */
+export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
+  const client = requireClient();
+
+  return {
+    workspaceId,
+
+    // --- CRM entities (clients, suppliers, staff) ---
+
+    async loadEntities(): Promise<CrmEntity[]> {
+      const { data, error } = await client
+        .from("crm_entities")
+        .select("*")
+        .eq("workspace_id", workspaceId)
+        .neq("type", "kol");
+      if (error) throw new Error(describe(error, "Could not load the CRM depot."));
+      return asRows<CrmEntityRow>(data).map(entityFromRow);
+    },
+
+    async saveEntity(entity: CrmEntity): Promise<void> {
+      await enqueue(workspaceId, async () => {
+      const { error } = await client.from("crm_entities").upsert(
+        {
+          workspace_id: workspaceId,
+          code: entity.id,
+          type: entity.type,
+          name: entity.name,
+          contact_person: entity.contactPerson ?? null,
+          whatsapp: entity.whatsapp,
+          email: entity.email,
+          status: entity.status,
+          tags: entity.tags,
+          notes: entity.notes ?? null,
+          payout_details: entity.payoutDetails ?? null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "workspace_id,code" },
+      );
+      if (error) throw new Error(describe(error, "Could not save the CRM record."));
+      });
+    },
+
+    async deleteEntity(code: string): Promise<void> {
+      await enqueue(workspaceId, async () => {
+      const { error } = await client
+        .from("crm_entities")
+        .delete()
+        .eq("workspace_id", workspaceId)
+        .eq("code", code);
+      if (error) throw new Error(describe(error, "Could not remove the CRM record."));
+      });
+    },
+
+    // --- Settlements ledger ---
+
+    async loadSettlements(): Promise<SettlementRecord[]> {
+      const { data, error } = await client
+        .from("settlements_ledger")
+        .select("*")
+        .eq("workspace_id", workspaceId);
+      if (error) throw new Error(describe(error, "Could not load the settlements ledger."));
+      return asRows<SettlementRow>(data).map(settlementFromRow);
+    },
+
+    async saveSettlement(settlement: SettlementRecord): Promise<void> {
+      await enqueue(workspaceId, async () => {
+      const { error } = await client.from("settlements_ledger").upsert(
+        {
+          id: settlement.id,
+          workspace_id: workspaceId,
+          category: settlement.category,
+          direction: settlement.direction,
+          entity_type: settlement.entityType,
+          entity_id: settlement.entityId,
+          entity_name: settlement.entityName,
+          reference_id: settlement.referenceId ?? null,
+          description: settlement.description,
+          amount_hkd: settlement.amountHkd,
+          currency: settlement.currency,
+          due_date: settlement.dueDate ?? null,
+          status: settlement.status,
+          approved_at: settlement.approvedAt ?? null,
+          approved_by: settlement.approvedBy ?? null,
+          locked_at: settlement.lockedAt ?? null,
+          xero_ref: settlement.xeroRef ?? null,
+          paid_at: settlement.paidAt ?? null,
+          notes: settlement.notes ?? null,
+          created_at: settlement.createdAt,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "id" },
+      );
+      if (error) throw new Error(describe(error, "Could not save the settlement."));
+      });
+    },
+
+    // --- KOLs (a crm_entities row plus its kol_profiles row) ---
+
+    async loadKols(): Promise<Kol[]> {
+      const [profileResult, entityResult] = await Promise.all([
+        client.from("kol_profiles").select("*").eq("workspace_id", workspaceId),
+        client.from("crm_entities").select("*").eq("workspace_id", workspaceId).eq("type", "kol"),
+      ]);
+      if (profileResult.error) {
+        throw new Error(describe(profileResult.error, "Could not load the KOL profiles."));
+      }
+      if (entityResult.error) {
+        throw new Error(describe(entityResult.error, "Could not load the KOL records."));
+      }
+      const entities = asRows<CrmEntityRow>(entityResult.data);
+      const byEntityId = new Map(entities.map((row) => [row.id, row]));
+      return asRows<KolProfileRow>(profileResult.data).map((profile) =>
+        kolFromRows(profile, byEntityId.get(profile.entity_id)),
+      );
+    },
+
+    async saveKol(kol: Kol): Promise<void> {
+      await enqueue(workspaceId, async () => {
+      const entityResult = await client
+        .from("crm_entities")
+        .upsert(
+          {
+            workspace_id: workspaceId,
+            code: kolEntityCode(kol.handle),
+            legacy_id: kol.id,
+            type: "kol",
+            name: kol.name,
+            whatsapp: kol.whatsapp,
+            email: kol.email,
+            status: kol.status,
+            tags: kol.tags,
+            notes: kol.notes ?? null,
+            payout_details: kol.payoutDetails ?? null,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "workspace_id,legacy_id" },
+        )
+        .select("id")
+        .single();
+      if (entityResult.error) {
+        throw new Error(describe(entityResult.error, "Could not save the KOL record."));
+      }
+      const entityId = (entityResult.data as { id?: string } | null)?.id;
+      if (!entityId) throw new Error("The KOL record was saved but no id came back.");
+
+      const profileResult = await client.from("kol_profiles").upsert(
+        {
+          entity_id: entityId,
+          workspace_id: workspaceId,
+          handle: kol.handle,
+          primary_platform: kol.primaryPlatform,
+          platforms: kol.platforms,
+          followers: kol.followers,
+          er: kol.er,
+          tier: kol.tier,
+          rate_card: kol.rateCard,
+          source: kol.source,
+          rating: kol.rating,
+          niches: kol.niches,
+          region: kol.region,
+          avatar: kol.avatar,
+          last_contacted_at: kol.lastContactedAt ?? null,
+          posts: kol.posts,
+        },
+        { onConflict: "entity_id" },
+      );
+      if (profileResult.error) {
+        throw new Error(describe(profileResult.error, "Could not save the KOL profile."));
+      }
+      });
+    },
+
+    async deleteKol(kolId: number): Promise<void> {
+      await enqueue(workspaceId, async () => {
+      const { error } = await client
+        .from("crm_entities")
+        .delete()
+        .eq("workspace_id", workspaceId)
+        .eq("legacy_id", kolId)
+        .eq("type", "kol");
+      if (error) {
+        throw new Error(
+          describe(error, "Could not remove the KOL — they may still have applications."),
+        );
+      }
+      });
+    },
+
+    // --- Campaigns ---
+
+    async loadCampaigns(): Promise<Campaign[]> {
+      const { data, error } = await client
+        .from("campaigns")
+        .select("*")
+        .eq("workspace_id", workspaceId);
+      if (error) throw new Error(describe(error, "Could not load the campaigns."));
+      return asRows<CampaignRow>(data).map(campaignFromRow);
+    },
+
+    async saveCampaign(campaign: Campaign): Promise<void> {
+      await enqueue(workspaceId, async () => {
+      const { error } = await client.from("campaigns").upsert(
+        {
+          workspace_id: workspaceId,
+          legacy_id: campaign.id,
+          slug: campaign.slug,
+          name: campaign.name,
+          status: campaign.status,
+          payload: campaign,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "workspace_id,legacy_id" },
+      );
+      if (error) throw new Error(describe(error, "Could not save the campaign."));
+      });
+    },
+
+    async deleteCampaign(campaignId: number): Promise<void> {
+      await enqueue(workspaceId, async () => {
+      const { error } = await client
+        .from("campaigns")
+        .delete()
+        .eq("workspace_id", workspaceId)
+        .eq("legacy_id", campaignId);
+      if (error) throw new Error(describe(error, "Could not remove the campaign."));
+      });
+    },
+
+    // --- Applications ---
+
+    async loadApplications(): Promise<Application[]> {
+      const { data, error } = await client
+        .from("applications")
+        .select("*")
+        .eq("workspace_id", workspaceId);
+      if (error) throw new Error(describe(error, "Could not load the applications."));
+      return asRows<ApplicationRow>(data).map(applicationFromRow);
+    },
+
+    async saveApplication(application: Application): Promise<void> {
+      await enqueue(workspaceId, async () => {
+      // The foreign keys point at uuid columns, so the legacy numeric ids
+      // carried in the payload are resolved to their rows first.
+      const campaignResult = await client
+        .from("campaigns")
+        .select("id")
+        .eq("workspace_id", workspaceId)
+        .eq("legacy_id", application.campaignId)
+        .maybeSingle();
+      if (campaignResult.error) {
+        throw new Error(describe(campaignResult.error, "Could not find the campaign."));
+      }
+      const campaignId = (campaignResult.data as { id?: string } | null)?.id;
+      if (!campaignId) throw new Error("The campaign for this application no longer exists.");
+
+      const kolResult = await client
+        .from("crm_entities")
+        .select("id")
+        .eq("workspace_id", workspaceId)
+        .eq("legacy_id", application.kolId)
+        .eq("type", "kol")
+        .maybeSingle();
+      if (kolResult.error) {
+        throw new Error(describe(kolResult.error, "Could not find the KOL record."));
+      }
+      const kolEntityId = (kolResult.data as { id?: string } | null)?.id;
+      if (!kolEntityId) throw new Error("The KOL for this application no longer exists.");
+
+      const { error } = await client.from("applications").upsert(
+        {
+          id: application.id,
+          workspace_id: workspaceId,
+          campaign_id: campaignId,
+          kol_entity_id: kolEntityId,
+          status: application.status,
+          payload: application,
+          settlement_id: application.settlementId ?? null,
+          applied_at: application.appliedAt,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "id" },
+      );
+      if (error) throw new Error(describe(error, "Could not save the application."));
+      });
+    },
+  };
+};

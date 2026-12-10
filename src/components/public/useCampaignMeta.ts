@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { Campaign } from "@/types";
+import type { PublicCampaign } from "@/types";
 
 const APP_TITLE = "FX Creations — KOL Dashboard";
 
@@ -27,7 +27,7 @@ const setMeta = (attribute: "name" | "property", key: string, content: string) =
  * The tags are removed again when the campaign page is left so the dashboard
  * does not inherit a stale preview.
  */
-export const useCampaignMeta = (campaign: Campaign | undefined): void => {
+export const useCampaignMeta = (campaign: PublicCampaign | undefined): void => {
   useEffect(() => {
     if (!campaign) return;
 

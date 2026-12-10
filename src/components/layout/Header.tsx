@@ -1,13 +1,16 @@
+
 import {
   Bell,
   CheckCircle2,
   ChevronDown,
   CloudOff,
   Loader2,
+  LogOut,
   Menu,
   Search,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "@/context/AuthContext";
 import { useSheets } from "@/context/SheetsContext";
 
 interface HeaderProps {
@@ -18,6 +21,7 @@ const titleMap: Record<string, string> = {
   "/overview": "Overview",
   "/campaigns": "Campaigns",
   "/kols": "KOL Database",
+  "/settlements": "Settlements",
   "/reports": "Reports",
   "/applications": "Applications",
   "/settings": "Settings",
@@ -32,9 +36,24 @@ const titleMap: Record<string, string> = {
  */
 const SyncIndicator = () => {
   const { enabled, status } = useSheets();
+  const { mode } = useAuth();
   const navigate = useNavigate();
 
   const openSettings = () => navigate("/settings");
+
+  if (mode === "supabase") {
+    return (
+      <button
+        type="button"
+        onClick={openSettings}
+        className="inline-flex items-center gap-1.5 text-xs text-emerald-600 hover:text-emerald-800"
+        title="Connected to the Supabase project"
+      >
+        <CheckCircle2 size={13} />
+        Workspace live
+      </button>
+    );
+  }
 
   if (!enabled) {
     return (
@@ -89,6 +108,80 @@ const SyncIndicator = () => {
   );
 };
 
+/**
+ * Who is signed in, and which workspace the dashboard is pointed at.
+ *
+ * In local mode there is no account, so the original hard-coded block
+ * stays. In multi-tenant mode it is replaced by the real workspace, the
+ * real email and a sign-out button.
+ */
+const AccountBlock = () => {
+  const { mode, email, workspaces, activeWorkspaceId, setActiveWorkspaceId, signOut } =
+    useAuth();
+
+  if (mode === "local") {
+    return (
+      <div className="flex items-center gap-3 border-l border-slate-200 pl-4 sm:pl-6">
+        <img
+          src="https://ui-avatars.com/api/?name=Admin+User&background=0D8ABC&color=fff"
+          alt="Profile"
+          className="w-8 h-8 rounded-full"
+        />
+        <div className="hidden sm:block text-sm">
+          <p className="font-medium text-slate-700 leading-none">Marketing Admin</p>
+          <p className="text-slate-500 text-xs mt-1">FX Creations HK</p>
+        </div>
+        <ChevronDown size={16} className="text-slate-400 hidden sm:block" />
+      </div>
+    );
+  }
+
+  const active = workspaces.find((w) => w.id === activeWorkspaceId);
+
+  return (
+    <div className="flex items-center gap-3 border-l border-slate-200 pl-4 sm:pl-6">
+      <div className="hidden sm:block text-sm">
+        <p className="font-medium text-slate-700 leading-none">
+          {active?.name ?? "Workspace"}
+        </p>
+        <p className="text-slate-500 text-xs mt-1 max-w-[160px] truncate">
+          {email ?? ""}
+        </p>
+      </div>
+
+      {workspaces.length > 1 ? (
+        <>
+          <label htmlFor="header-workspace-switcher" className="sr-only">
+            Workspace
+          </label>
+          <select
+            id="header-workspace-switcher"
+            value={activeWorkspaceId ?? ""}
+            onChange={(event) => setActiveWorkspaceId(event.target.value)}
+            className="text-xs bg-slate-100 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-700 focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+          >
+            {workspaces.map((workspace) => (
+              <option key={workspace.id} value={workspace.id}>
+                {workspace.name}
+              </option>
+            ))}
+          </select>
+        </>
+      ) : null}
+
+      <button
+        type="button"
+        onClick={() => void signOut()}
+        className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800"
+        title="Sign out"
+      >
+        <LogOut size={14} />
+        Sign out
+      </button>
+    </div>
+  );
+};
+
 const Header = ({ onToggleSidebar }: HeaderProps) => {
   const { pathname } = useLocation();
   const title = pathname.startsWith("/campaigns/")
@@ -133,18 +226,7 @@ const Header = ({ onToggleSidebar }: HeaderProps) => {
           <span className="absolute top-0 right-0 w-2 h-2 bg-rose-500 rounded-full border border-white" />
         </button>
 
-        <div className="flex items-center gap-3 border-l border-slate-200 pl-4 sm:pl-6">
-          <img
-            src="https://ui-avatars.com/api/?name=Admin+User&background=0D8ABC&color=fff"
-            alt="Profile"
-            className="w-8 h-8 rounded-full"
-          />
-          <div className="hidden sm:block text-sm">
-            <p className="font-medium text-slate-700 leading-none">Marketing Admin</p>
-            <p className="text-slate-500 text-xs mt-1">FX Creations HK</p>
-          </div>
-          <ChevronDown size={16} className="text-slate-400 hidden sm:block" />
-        </div>
+        <AccountBlock />
       </div>
     </header>
   );

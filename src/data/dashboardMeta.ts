@@ -6,6 +6,7 @@ import {
   Settings2,
   TrendingUp,
   Users,
+  Wallet,
 } from "lucide-react";
 import type { KpiStat } from "@/types";
 
@@ -52,7 +53,8 @@ export const navItems = [
   { id: "overview" as const, name: "Overview", icon: Activity },
   { id: "campaigns" as const, name: "Campaigns", icon: CalendarIcon },
   { id: "applications" as const, name: "Applications", icon: Inbox },
-  { id: "kols" as const, name: "KOL Database", icon: Users },
+  { id: "kols" as const, name: "CRM / KOLs", icon: Users },
+  { id: "settlements" as const, name: "Settlements", icon: Wallet },
   { id: "reports" as const, name: "Reports", icon: TrendingUp },
   { id: "settings" as const, name: "Settings", icon: Settings2 },
 ];

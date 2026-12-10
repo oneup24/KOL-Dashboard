@@ -1,3 +1,4 @@
+
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { AtSign, ChevronRight, Mail, MapPin, MessageCircle, Store, User } from "lucide-react";
 import {
@@ -6,23 +7,45 @@ import {
 } from "@/context/ApplicationsContext";
 import { stores } from "@/data/stores";
 import { parseFollowerCount } from "@/data/seedKols";
-import type { Campaign, Platform } from "@/types";
+import { isSupabaseConfigured } from "@/lib/supabase";
+import { submitPublicApplication } from "@/services/publicApi";
+import type { Platform, PublicCampaign } from "@/types";
 
 interface ApplicationFormProps {
-  campaign: Campaign;
+  campaign: PublicCampaign;
   onSubmitted: (applicationId: string) => void;
 }
 
 const platformOptions: Platform[] = ["Instagram", "TikTok", "Xiaohongshu", "YouTube"];
 
-/** What the applicant is told when the application is refused. */
-const rejectionCopy: Record<ApplicationRejectionReason, string> = {
+/**
+ * What the applicant is told when the application is refused.
+ *
+ * The keys cover both refusal paths: the shared campaign model in local
+ * mode, and the server in Supabase mode. The applicant never learns the
+ * internal reason — a blacklisted KOL and a closed campaign get the same
+ * calm, non-committal answer.
+ */
+const rejectionCopy: Record<string, string> = {
+  // Local mode — refused by the shared campaign model.
   "campaign-closed":
     "Applications for this campaign have closed. Please contact us directly if you would like to join a future campaign.",
   "limit-reached":
     "This campaign has reached its application limit. Please contact us directly.",
-  blacklisted:
-    "We are unable to process this application. Please contact us directly.",
+  blacklisted: "We are unable to process this application. Please contact us directly.",
+  // Supabase mode — refused by the server.
+  closed:
+    "Applications for this campaign have closed. Please contact us directly if you would like to join a future campaign.",
+  limit_reached:
+    "This campaign has reached its application limit. Please contact us directly.",
+  missing_fields: "Please fill in all required fields before submitting.",
+  spam: "We are unable to process this application. Please contact us directly.",
+  not_found:
+    "This campaign is no longer accepting applications. Please contact us directly.",
+  conflict: "We are unable to process this application. Please contact us directly.",
+  network_error:
+    "We could not reach the server. Please check your connection and try again.",
+  server_error: "Something went wrong on our side. Please try again in a moment.",
 };
 
 const ApplicationForm = ({ campaign, onSubmitted }: ApplicationFormProps) => {
@@ -53,6 +76,14 @@ const ApplicationForm = ({ campaign, onSubmitted }: ApplicationFormProps) => {
   });
 
   const [answers, setAnswers] = useState<Record<string, string>>({});
+
+  /*
+   * The honeypot. A real applicant never sees this field and never fills
+   * it in; a bot that fills in everything it finds gives itself away and
+   * the server throws the application away. It is hidden from sighted
+   * users, from screen readers and from the tab order.
+   */
+  const [honeypot, setHoneypot] = useState("");
 
   const update = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -86,20 +117,55 @@ const ApplicationForm = ({ campaign, onSubmitted }: ApplicationFormProps) => {
     if (
       !form.name.trim() ||
       !form.handle.trim() ||
+      !form.followers.trim() ||
       !form.whatsapp.trim() ||
       !form.email.trim() ||
       !selectedStore
     ) {
-      setError("Please fill in your name, social handle, WhatsApp, email, and pickup store.");
+      setError(
+        "Please fill in your name, social handle, followers, WhatsApp, email, and pickup store.",
+      );
       return;
     }
 
     setSubmitting(true);
 
+    /*
+     * Supabase mode: the application is written straight into the
+     * database by the server. No marketer's browser has to be open for a
+     * KOL application to land.
+     */
+    if (isSupabaseConfigured) {
+      void submitPublicApplication({
+        slug: campaign.slug,
+        name: form.name.trim(),
+        handle: form.handle.trim(),
+        platform: form.platform,
+        followers: form.followers.trim(),
+        whatsapp: form.whatsapp.trim(),
+        email: form.email.trim(),
+        pickupStoreId: selectedStore.id,
+        notes: form.notes.trim() || undefined,
+        customAnswers,
+        website: honeypot,
+      }).then((result) => {
+        setSubmitting(false);
+        if (!result.ok || !result.applicationId) {
+          setError(
+            rejectionCopy[result.reason ?? "server_error"] ?? rejectionCopy.server_error,
+          );
+          return;
+        }
+        onSubmitted(result.applicationId);
+      });
+      return;
+    }
+
+    // Local mode: the shared campaign model takes it from here.
     // Simulate a tiny async submit
     setTimeout(() => {
       const result = addApplication({
-        campaignId: campaign.id,
+        campaignId: Number(campaign.id),
         name: form.name.trim(),
         handle: form.handle.trim(),
         platform: form.platform,
@@ -113,7 +179,7 @@ const ApplicationForm = ({ campaign, onSubmitted }: ApplicationFormProps) => {
       setSubmitting(false);
       if (!result.created) {
         // The campaign closed, hit its cap, or the handle is blacklisted.
-        setError(rejectionCopy[result.reason]);
+        setError(rejectionCopy[result.reason as ApplicationRejectionReason]);
         return;
       }
       onSubmitted(result.application.id);
@@ -181,6 +247,7 @@ const ApplicationForm = ({ campaign, onSubmitted }: ApplicationFormProps) => {
             </div>
             <Field
               label="Followers (approx.)"
+              required
               icon={User}
               value={form.followers}
               onChange={(v) => update("followers", v)}
@@ -290,6 +357,23 @@ const ApplicationForm = ({ campaign, onSubmitted }: ApplicationFormProps) => {
               rows={3}
               placeholder="Anything we should know — content ideas, availability, audience demographics…"
               className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none resize-none"
+            />
+          </div>
+
+          {/*
+            The honeypot — a bot fills in every field it finds, a person
+            never sees this one.
+          */}
+          <div className="hidden" aria-hidden="true">
+            <label htmlFor={`${uid}-website`}>Website</label>
+            <input
+              id={`${uid}-website`}
+              name="website"
+              type="text"
+              tabIndex={-1}
+              autoComplete="off"
+              value={honeypot}
+              onChange={(e) => setHoneypot(e.target.value)}
             />
           </div>
 

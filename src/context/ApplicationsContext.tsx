@@ -11,6 +11,9 @@ import {
 import { useCampaigns } from "@/context/CampaignsContext";
 import { useKol } from "@/context/KolContext";
 import { useSheets } from "@/context/SheetsContext";
+import { isSupabaseConfigured } from "@/lib/supabase";
+import { createWorkspaceRepo } from "@/services/supabaseRepo";
+import { reportSyncIssue, useActiveWorkspaceId } from "@/lib/workspaceStore";
 import { isPastDeadline } from "@/components/shared/workflow";
 import {
   buildPromoCode,
@@ -81,6 +84,8 @@ interface ApplicationsContextValue {
   messagesFor: (applicationId: string) => MessageLogEntry[];
   getByCampaign: (campaignId: number) => Application[];
   getById: (id: string) => Application | undefined;
+  /** Points the application at the settlement raised against it. */
+  linkSettlement: (applicationId: string, settlementId: string) => void;
 }
 
 const ApplicationsContext = createContext<ApplicationsContextValue | null>(null);
@@ -129,13 +134,25 @@ const statusTimestamp = (
 };
 
 export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
-  const [applications, setApplications] = useState<Application[]>(seedApplications);
+  // In multi-tenant mode the workspace database holds the applications —
+  // the demo seed is never shown.
+  const [applications, setApplications] = useState<Application[]>(
+    isSupabaseConfigured ? [] : seedApplications,
+  );
   const [messageLog, setMessageLog] = useState<MessageLogEntry[]>([]);
   const { addKol, updateKol, findByHandle, getById: getKolById, touchLastContacted } =
     useKol();
   const { getById: getCampaignById } = useCampaigns();
   const { snapshot, push } = useSheets();
   const hydrated = useRef(false);
+  const activeWorkspaceId = useActiveWorkspaceId();
+  const repo = useMemo(
+    () =>
+      isSupabaseConfigured && activeWorkspaceId
+        ? createWorkspaceRepo(activeWorkspaceId)
+        : null,
+    [activeWorkspaceId],
+  );
 
   // Seed from the sheet once, the first time a snapshot arrives. Later
   // refreshes do not clobber local edits — the sheet is the write target,
@@ -146,6 +163,31 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
     if (snapshot.messageLog.length > 0) setMessageLog(snapshot.messageLog);
     hydrated.current = true;
   }, [snapshot]);
+
+  // Hydrate from the workspace database. The local mode keeps using the
+  // sheet and the seed records.
+  useEffect(() => {
+    if (!repo) {
+      if (isSupabaseConfigured) setApplications([]);
+      return;
+    }
+    let cancelled = false;
+    void repo
+      .loadApplications()
+      .then((rows) => {
+        if (!cancelled) setApplications(rows);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        reportSyncIssue(
+          "applications",
+          err instanceof Error ? err.message : "Could not load the applications.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repo]);
 
   const addApplication = useCallback(
     (input: NewApplicationInput): AddApplicationResult => {
@@ -225,9 +267,26 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
       };
       setApplications((prev) => [next, ...prev]);
       push("applications", next);
+      if (repo) {
+        void repo.saveApplication(next).catch((err: unknown) => {
+          reportSyncIssue(
+            "applications",
+              err instanceof Error ? err.message : "Could not save the application.",
+          );
+        });
+      }
       return { created: true, application: next };
     },
-    [addKol, applications, findByHandle, getCampaignById, push, touchLastContacted, updateKol],
+    [
+      addKol,
+      applications,
+      findByHandle,
+      getCampaignById,
+      push,
+      repo,
+      touchLastContacted,
+      updateKol,
+    ],
   );
 
   const updateStatus = useCallback(
@@ -243,10 +302,48 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
       const current = applications.find((a) => a.id === id);
       if (current) {
         const merged: Application = { ...current, ...extras, status, updatedAt: now };
-        push("applications", { ...merged, ...statusTimestamp(merged, status, now) });
+        const stamped: Application = { ...merged, ...statusTimestamp(merged, status, now) };
+        push("applications", stamped);
+        if (repo) {
+          void repo.saveApplication(stamped).catch((err: unknown) => {
+            reportSyncIssue(
+              "applications",
+              err instanceof Error ? err.message : "Could not save the application.",
+            );
+          });
+        }
       }
     },
-    [applications, push],
+    [applications, push, repo],
+  );
+  /**
+   * Records the settlement raised against an application. The settlement
+   * ledger owns the money; this is only the back-reference so the
+   * application can show its payout at a glance.
+   */
+  const linkSettlement = useCallback(
+    (applicationId: string, settlementId: string) => {
+      const now = new Date().toISOString();
+      setApplications((prev) =>
+        prev.map((a) =>
+          a.id === applicationId ? { ...a, settlementId, updatedAt: now } : a,
+        ),
+      );
+      const current = applications.find((a) => a.id === applicationId);
+      if (current) {
+        const merged: Application = { ...current, settlementId, updatedAt: now };
+        push("applications", merged);
+        if (repo) {
+          void repo.saveApplication(merged).catch((err: unknown) => {
+            reportSyncIssue(
+              "applications",
+              err instanceof Error ? err.message : "Could not save the application.",
+            );
+          });
+        }
+      }
+    },
+    [applications, push, repo],
   );
 
   const approveApplication = useCallback(
@@ -266,16 +363,25 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
       );
       const current = applications.find((a) => a.id === id);
       if (current) {
-        push("applications", {
+        const merged: Application = {
           ...current,
           ...opts,
           status: "Approved",
           approvedAt: current.approvedAt ?? now,
           updatedAt: now,
-        });
+        };
+        push("applications", merged);
+        if (repo) {
+          void repo.saveApplication(merged).catch((err: unknown) => {
+            reportSyncIssue(
+              "applications",
+              err instanceof Error ? err.message : "Could not save the application.",
+            );
+          });
+        }
       }
     },
-    [applications, push],
+    [applications, push, repo],
   );
 
   const rejectApplication = useCallback(
@@ -296,16 +402,25 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
       );
       const current = applications.find((a) => a.id === id);
       if (current) {
-        push("applications", {
+        const merged: Application = {
           ...current,
           status: "Rejected",
           rejectReason: reason,
           rejectedAt: current.rejectedAt ?? now,
           updatedAt: now,
-        });
+        };
+        push("applications", merged);
+        if (repo) {
+          void repo.saveApplication(merged).catch((err: unknown) => {
+            reportSyncIssue(
+              "applications",
+              err instanceof Error ? err.message : "Could not save the application.",
+            );
+          });
+        }
       }
     },
-    [applications, push],
+    [applications, push, repo],
   );
 
   /**
@@ -356,17 +471,26 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
               : a,
           ),
         );
-        push("applications", {
+        const merged: Application = {
           ...target,
           promoCode: code,
           discountValue: discount,
           updatedAt,
-        });
+        };
+        push("applications", merged);
+        if (repo) {
+          void repo.saveApplication(merged).catch((err: unknown) => {
+            reportSyncIssue(
+              "applications",
+              err instanceof Error ? err.message : "Could not save the application.",
+            );
+          });
+        }
       }
 
       return code;
     },
-    [applications, getCampaignById, getKolById, push],
+    [applications, getCampaignById, getKolById, push, repo],
   );
 
   const logMessage = useCallback(
@@ -418,6 +542,7 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
       messagesFor,
       getByCampaign,
       getById,
+      linkSettlement,
     }),
     [
       applications,
@@ -432,6 +557,7 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
       messagesFor,
       getByCampaign,
       getById,
+      linkSettlement,
     ],
   );
 

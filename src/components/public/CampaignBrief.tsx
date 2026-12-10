@@ -1,9 +1,10 @@
+
 import { Check, ListChecks, Megaphone, Tag } from "lucide-react";
 import PlatformBadge from "@/components/shared/PlatformBadge";
-import type { Campaign } from "@/types";
+import type { PublicCampaign } from "@/types";
 
 interface CampaignBriefProps {
-  campaign: Campaign;
+  campaign: PublicCampaign;
 }
 
 const CampaignBrief = ({ campaign }: CampaignBriefProps) => (
@@ -83,28 +84,32 @@ const CampaignBrief = ({ campaign }: CampaignBriefProps) => (
         </h3>
         <ul className="mt-4 space-y-3 text-sm text-slate-700">
           <li className="flex items-start gap-2">
-            <Check size={16} className="text-emerald-500 mt-0.5" />
+            <Check size={16} className="text-emerald-500 mt-0.5 flex-shrink-0" />
             Free product to keep
           </li>
           <li className="flex items-start gap-2">
-            <Check size={16} className="text-emerald-500 mt-0.5" />
+            <Check size={16} className="text-emerald-500 mt-0.5 flex-shrink-0" />
             Store pickup — no shipping hassle
           </li>
           <li className="flex items-start gap-2">
-            <Check size={16} className="text-emerald-500 mt-0.5" />
+            <Check size={16} className="text-emerald-500 mt-0.5 flex-shrink-0" />
             Exclusive promo code for your audience (issued after approval)
           </li>
           <li className="flex items-start gap-2">
-            <Check size={16} className="text-emerald-500 mt-0.5" />
+            <Check size={16} className="text-emerald-500 mt-0.5 flex-shrink-0" />
             Featured on @fxcreations if performance is strong
           </li>
         </ul>
 
         {/*
-         The fee block is gated on the campaign owner's "show the fee details"
-         toggle. A campaign with no cash involved must not mention a fee at
-         all — showing "Gift" makes a KOL wonder whether they can ask for
-         money.
+          The fee block is gated on the campaign owner's "show the fee
+          details" toggle. A campaign with no cash involved must not
+          mention a fee at all — showing "Gift" makes a KOL wonder whether
+          they can ask for money.
+
+          The wording is prepared by the campaign owner (or derived from
+          the fee model) and never carries the raw fee numbers to the
+          public page.
         */}
         {campaign.feeDisplayEnabled ? (
           <div className="mt-6 pt-6 border-t border-slate-200">
@@ -112,14 +117,7 @@ const CampaignBrief = ({ campaign }: CampaignBriefProps) => (
               What you will earn
             </p>
             <p className="mt-1 text-sm text-slate-700">
-              {campaign.feeDisplayText?.trim() ||
-                (campaign.feeModel === "flat"
-                  ? `Flat fee of $${campaign.feePerKol.toLocaleString("en-US")} per KOL`
-                  : campaign.feeModel === "commission"
-                    ? `${campaign.commissionPct}% commission per sale`
-                    : campaign.feeModel === "flat_commission"
-                      ? `Flat fee of $${campaign.feePerKol.toLocaleString("en-US")} plus ${campaign.commissionPct}% commission`
-                      : "A special gift for every selected KOL")}
+              {campaign.feeDisplayText.trim() || "A special gift for every selected KOL"}
             </p>
           </div>
         ) : null}

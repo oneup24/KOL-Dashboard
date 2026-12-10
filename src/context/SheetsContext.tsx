@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import {
   checkHealth,
   deleteRecord,
@@ -155,7 +156,12 @@ export const SheetsProvider = ({ children }: { children: ReactNode }) => {
     setBuildHookUrlState(trimmed);
   }, []);
 
-  const enabled = url.trim().length > 0;
+  //
+  // With a Supabase project configured the database is the system of
+  // record. The Google Sheet stays connected as a legacy axis but it is
+  // never written to — a shared sheet must never receive another
+  // tenant's rows.
+  const enabled = url.trim().length > 0 && !isSupabaseConfigured;
 
   const refresh = useCallback(async () => {
     const target = urlRef.current.trim();

@@ -3,6 +3,9 @@ import { KolProvider } from "@/context/KolContext";
 import { CampaignsProvider } from "@/context/CampaignsContext";
 import { ApplicationsProvider } from "@/context/ApplicationsContext";
 import { SheetsProvider } from "@/context/SheetsContext";
+import { AuthProvider } from "@/context/AuthContext";
+import { CrmEntitiesProvider } from "@/context/CrmEntitiesContext";
+import { SettlementsProvider } from "@/context/SettlementsContext";
 import { MessageTemplatesProvider } from "@/components/shared/MessageTemplatesProvider";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import DashboardGate from "@/components/layout/DashboardGate";
@@ -16,6 +19,7 @@ import KolsPage from "@/pages/KolsPage";
 import ReportsPage from "@/pages/ReportsPage";
 import ApplicationsPage from "@/pages/ApplicationsPage";
 import SettingsPage from "@/pages/SettingsPage";
+import SettlementsPage from "@/pages/SettlementsPage";
 import PublicCampaignPage from "@/pages/public/PublicCampaignPage";
 import NotFoundPage from "@/pages/NotFoundPage";
 
@@ -37,6 +41,13 @@ normalizePublicPath();
  *                           still-empty sheet (reads all three contexts)
  *           MessageTemplatesProvider — editable template copy
  *             HashRouter
+ *
+ * The auth context, the CRM depot and the settlements ledger sit BELOW
+ * the router, around
+ * the dashboard branch only — so a KOL opening a share link never pulls
+ * sign-in state into that tree. The public campaign page (`/c/:slug`) is a
+ * sibling route and is never wrapped by them — a KOL opening a share
+ * link must not pull dashboard-only state into that tree.
  */
 const App = () => (
   <SheetsProvider>
@@ -57,13 +68,26 @@ const App = () => (
                 {/* Marketer dashboard — behind the access code when one is
                     configured. The gate sits OUTSIDE the layout so the lock
                     screen has no dashboard chrome around it. */}
-                <Route element={<DashboardGate />}>
-                  <Route element={<DashboardLayout />}>
+                <Route element={
+                  <AuthProvider>
+                    <DashboardGate />
+                  </AuthProvider>
+                }>
+                  <Route
+                    element={
+                      <CrmEntitiesProvider>
+                        <SettlementsProvider>
+                          <DashboardLayout />
+                        </SettlementsProvider>
+                      </CrmEntitiesProvider>
+                    }
+                  >
                     <Route path="/" element={<Navigate to="/overview" replace />} />
                     <Route path="/overview" element={<OverviewPage />} />
                     <Route path="/campaigns" element={<CampaignsPage />} />
                     <Route path="/campaigns/:id" element={<CampaignDetailPage />} />
                     <Route path="/kols" element={<KolsPage />} />
+                    <Route path="/settlements" element={<SettlementsPage />} />
                     <Route path="/reports" element={<ReportsPage />} />
                     <Route path="/applications" element={<ApplicationsPage />} />
                     <Route path="/settings" element={<SettingsPage />} />

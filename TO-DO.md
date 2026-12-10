@@ -22,9 +22,11 @@ never receives anything and the auto-seed never runs.**
 - [ ] **Deploy → Manage deployments → Edit → Version: New version → Deploy**
 - [ ] Open this URL — it must return a **diagnostics report**, not a data payload:
       ```
-      https://script.google.com/macros/s/AKfycbwbNwmzW_oVKav5Jcjyc_Wud2j_RY0zaZatKocmAW34Jwe6M_qCxVbhyv86PQdFctkO/exec?action=diagnose
+      https://script.google.com/macros/s/<REDACTED_APPS_SCRIPT_DEPLOYMENT_ID>/exec?action=diagnose
       ```
       Expected shape: `{"ok":true,"spreadsheet":"KOL-24","tabs":{"Campaigns":{...,"missing":[]}}}`
+
+> ⚠️ **Security note (2026-12-09):** Live deployment URL redacted from repo docs. If this repo is public or previously pushed, redeploy Apps Script to generate a new deployment ID and invalidate the exposed URL.
 
 ### 2. Confirm the auto-seed ran
 - [ ] Open the dashboard → **Settings**
@@ -139,12 +141,6 @@ Deliberately left non-functional rather than faked. Either wire them or remove t
 
 ## 🧹 HOUSEKEEPING
 
-- [ ] `RULES.md` line 6 still says *"No backend yet. The data layer is in-memory"* — stale since
-      Phase 4. Update it.
-- [ ] `PROJECT_BRIEF.md` line 24 says the 404 page *"bounces to the app"* — it is now a terminal
-      branded page. Update it.
-- [ ] `PROJECT_BRIEF.md` lists two known constraints; the first (the public form cannot reach
-      the sheet) is what Phase 8 fixes. Update once Phase 8 lands.
 - [ ] Bundle is ~840 kB and Vite warns above 500 kB. Known and accepted, but worth a code-split
       pass if it grows further.
 - [ ] The Google Sheets URL in a public JS bundle is effectively a password. If the Sheet ever
@@ -155,7 +151,7 @@ Deliberately left non-functional rather than faked. Either wire them or remove t
 ## HOW TO PUBLISH
 
 ```bash
-cd /Users/user/KOL-Dashboard
+cd "/Users/oneup24/Documents/LegionOne/CRM Dashboard/KOL-Dashboard"   # Win canonical：D:\OU24\12-LegionOne\02-Product\KOL-Dashboard
 bash scripts/publish.sh
 ```
 

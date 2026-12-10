@@ -11,6 +11,7 @@ import {
   Tag,
   X,
 } from "lucide-react";
+import ApplicationSettlementSection from "@/components/applications/ApplicationSettlementSection";
 import ApplicationStatusBadge from "@/components/applications/ApplicationStatusBadge";
 import ApplicationMessagePanel from "@/components/applications/ApplicationMessagePanel";
 import PostCaptureForm from "@/components/applications/PostCaptureForm";
@@ -52,6 +53,7 @@ const ApplicationDetailPanel = ({ application, onClose }: ApplicationDetailPanel
     useApplications();
   const { getById: getCampaignById } = useCampaigns();
   const { getById: getKolById } = useKol();
+
 
   // Always read latest from context (in case it was updated elsewhere)
   const live = getById(application.id) ?? application;
@@ -117,6 +119,21 @@ const ApplicationDetailPanel = ({ application, onClose }: ApplicationDetailPanel
 
   const advance = nextPipelineStage(live.status);
   const canApprove = live.status === "New" || live.status === "Reviewing" || live.status === "Rejected";
+
+  /*
+   * A settlement can only be raised once the work is agreed and the
+   * campaign actually carries a cash fee. A gift campaign has nothing to
+   * pay, so it never gets a settlement.
+   */
+  const settlementEligibleStatuses: ApplicationStatus[] = [
+    "Approved",
+    "Content Live",
+    "Completed",
+  ];
+  const campaignHasCashFee =
+    campaign ? campaign.feePerKol > 0 || campaign.feeModel !== "gift" : false;
+  const canRaiseSettlement =
+    settlementEligibleStatuses.includes(live.status) && campaignHasCashFee && !!kol;
   const canDeny = live.status !== "Rejected" && live.status !== "Completed";
   const captureOpen = live.status === "Content Live" || live.status === "Completed";
 
@@ -356,6 +373,15 @@ const ApplicationDetailPanel = ({ application, onClose }: ApplicationDetailPanel
                 </p>
               ) : null}
             </Section>
+
+            {campaign && kol ? (
+              <ApplicationSettlementSection
+                application={live}
+                campaign={campaign}
+                kol={kol}
+                eligible={canRaiseSettlement}
+              />
+            ) : null}
 
             {promoCode ? (
               <Section title="Promo code">

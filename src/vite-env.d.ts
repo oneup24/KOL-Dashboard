@@ -11,6 +11,16 @@ interface ImportMetaEnv {
    * Set it in Netlify under Site configuration -> Environment variables.
    */
   readonly VITE_DASHBOARD_CODE?: string;
+  /**
+   * The Supabase project URL. When it is not set the dashboard runs in
+   * local mode (localStorage + Google Sheets).
+   */
+  readonly VITE_SUPABASE_URL?: string;
+  /**
+   * The Supabase PUBLISHABLE (anon) key. Never put the secret key in a
+   * VITE_ variable — it would be inlined into the public bundle.
+   */
+  readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string;
 }
 
 interface ImportMeta {

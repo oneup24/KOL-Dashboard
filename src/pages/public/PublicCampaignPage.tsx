@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import ApplicationForm from "@/components/public/ApplicationForm";
@@ -6,33 +7,31 @@ import CampaignBrief from "@/components/public/CampaignBrief";
 import CampaignHero from "@/components/public/CampaignHero";
 import PublicFooter from "@/components/public/PublicFooter";
 import PublicHeader from "@/components/public/PublicHeader";
-import { useCampaigns } from "@/context/CampaignsContext";
-import { useSheets } from "@/context/SheetsContext";
+import usePublicCampaign from "@/components/public/usePublicCampaign";
 import { useCampaignMeta } from "@/components/public/useCampaignMeta";
 import { isPastDeadline } from "@/components/shared/workflow";
 import { Clock, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 
+/**
+ * The page a KOL sees when they open a share link.
+ *
+ * It never reads dashboard-only state: the campaign comes either from
+ * the shared campaign model (local mode) or from the sanitised
+ * `public-campaign` endpoint (Supabase mode), and the application is
+ * written straight into the database by the server.
+ */
 const PublicCampaignPage = () => {
   const { slug } = useParams<{ slug: string }>();
-  const { getBySlug } = useCampaigns();
-  const { enabled, snapshot, status, refresh } = useSheets();
-  const campaign = slug ? getBySlug(slug) : undefined;
+  const { state, retry } = usePublicCampaign(slug);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
+
+  const campaign = state.status === "ready" ? state.campaign : undefined;
 
   // Social preview tags for the share link.
   useCampaignMeta(campaign);
 
-  /*
-   * The campaign list is hydrated from the sheet, so on a cold load the app
-   * is still fetching when the page first renders. Without this the page
-   * briefly claims the campaign does not exist — a campaign that is really
-   * there. The "not found" state only renders once the data has actually
-   * arrived.
-   */
-  const loading = enabled && !snapshot;
-
-  if (loading) {
-    const failed = status === "error";
+  if (state.status === "loading" || state.status === "error") {
+    const failed = state.status === "error";
     return (
       <div className="min-h-screen bg-white flex flex-col">
         <PublicHeader />
@@ -51,7 +50,7 @@ const PublicCampaignPage = () => {
               </p>
               <button
                 type="button"
-                onClick={() => void refresh()}
+                onClick={retry}
                 className="mt-8 inline-flex items-center gap-2 px-5 py-2.5 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800"
               >
                 <RefreshCw size={14} /> Try again
@@ -105,8 +104,8 @@ const PublicCampaignPage = () => {
 
   // The public application form is only shown for campaigns that are open to
   // KOLs AND whose application deadline has not passed yet.
-  const deadline = campaign.applicationDeadline || campaign.endDate;
-  const deadlinePassed = isPastDeadline(deadline);
+  const deadline = campaign.applicationDeadline;
+  const deadlinePassed = deadline ? isPastDeadline(deadline) : false;
   const isOpen =
     (campaign.status === "Active" || campaign.status === "Planning") && !deadlinePassed;
 

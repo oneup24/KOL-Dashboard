@@ -1,13 +1,26 @@
 import { useMemo, useState } from "react";
+import { Building2, Package, UserCog, Users } from "lucide-react";
+import EntityDirectory from "@/components/crm/EntityDirectory";
 import KolFilters from "@/components/kols/KolFilters";
 import KolGrid from "@/components/kols/KolGrid";
 import KolProfileDialog from "@/components/kols/KolProfileDialog";
 import PageHeader from "@/components/shared/PageHeader";
 import { useKol } from "@/context/KolContext";
+import type { StoredEntityType } from "@/context/CrmEntitiesContext";
 import type { Kol, KolTier, Platform } from "@/types";
+
+type DepotTab = "kol" | StoredEntityType;
+
+const tabs: { id: DepotTab; label: string; icon: typeof Users }[] = [
+  { id: "kol", label: "KOLs", icon: Users },
+  { id: "client", label: "Clients", icon: Building2 },
+  { id: "supplier", label: "Suppliers", icon: Package },
+  { id: "staff", label: "Staff", icon: UserCog },
+];
 
 const KolsPage = () => {
   const { kols } = useKol();
+  const [tab, setTab] = useState<DepotTab>("kol");
   const [search, setSearch] = useState<string>("");
   const [platform, setPlatform] = useState<Platform | "All">("All");
   const [niche, setNiche] = useState<string>("All");
@@ -39,22 +52,54 @@ const KolsPage = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="KOL Database"
-        description="Discover, evaluate, and shortlist the right creators for every campaign."
+        title="CRM"
+        description="One directory for every counterparty — creators, clients, suppliers and staff."
       />
-      <KolFilters
-        search={search}
-        onSearchChange={setSearch}
-        platform={platform}
-        onPlatformChange={setPlatform}
-        niches={niches}
-        niche={niche}
-        onNicheChange={setNiche}
-        tier={tier}
-        onTierChange={setTier}
-      />
-      <KolGrid kols={filtered} onOpenProfile={setProfile} />
-      {profile ? <KolProfileDialog kol={profile} onClose={() => setProfile(null)} /> : null}
+
+      <div className="flex flex-wrap gap-2">
+        {tabs.map((t) => {
+          const Icon = t.icon;
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              aria-pressed={active}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border transition-colors ${
+                active
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <Icon size={16} />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "kol" ? (
+        <>
+          <KolFilters
+            search={search}
+            onSearchChange={setSearch}
+            platform={platform}
+            onPlatformChange={setPlatform}
+            niches={niches}
+            niche={niche}
+            onNicheChange={setNiche}
+            tier={tier}
+            onTierChange={setTier}
+          />
+          <KolGrid kols={filtered} onOpenProfile={setProfile} />
+          {profile ? (
+            <KolProfileDialog kol={profile} onClose={() => setProfile(null)} />
+          ) : null}
+        </>
+      ) : (
+        <EntityDirectory type={tab} />
+      )}
     </div>
   );
 };

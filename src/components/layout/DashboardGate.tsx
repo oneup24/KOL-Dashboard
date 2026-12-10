@@ -1,7 +1,17 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Outlet } from "react-router-dom";
-import { AlertCircle, KeyRound, Lock } from "lucide-react";
+import { AlertCircle, KeyRound, Loader2, Lock, LogIn, Users } from "lucide-react";
 import { dashboardCode } from "@/components/layout/dashboardAccess";
+import { useAuth } from "@/context/AuthContext";
+import { isSupabaseConfigured } from "@/lib/supabase";
 
 const STORAGE_KEY = "fx.kol.dashboardUnlocked";
 
@@ -13,8 +23,8 @@ interface UnlockRecord {
 }
 
 /**
- * FNV-1a. A cheap, non-cryptographic hash: it keeps the access code out of
- * localStorage and out of the comparison, which is all it is for.
+ * FNV-1a. A cheap, non-cryptographic hash: it keeps the access code out
+ * of localStorage and out of the comparison, which is all it is for.
  */
 const fingerprint = (value: string): number => {
   let hash = 0x811c9dc5;
@@ -64,15 +74,34 @@ const unlockRecord = (code: string): UnlockRecord => ({
 });
 
 /**
- * Wraps the dashboard routes.
+ * The card both gates sit in.
+ *
+ * The access-code gate is a speed bump for the local deployment; the
+ * sign-in gate is the real multi-tenant boundary. They share the look so
+ * the dashboard does not change shape between the two.
+ */
+const GateShell = ({ children }: { children: ReactNode }) => (
+  <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6 font-sans">
+    <div className="w-full max-w-sm bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+      <div className="flex items-center gap-2.5">
+        <div className="w-9 h-9 bg-slate-900 rounded-md flex items-center justify-center text-white font-bold text-base">
+          FX
+        </div>
+        <p className="font-bold text-slate-800 text-sm tracking-tight">FX Creations</p>
+      </div>
+      {children}
+    </div>
+  </div>
+);
+
+/**
+ * The original access-code gate.
  *
  * With no `VITE_DASHBOARD_CODE` configured the dashboard stays open — the
- * marketer must never be locked out of their own tool by a missing env var.
- * With a code configured, every dashboard route asks for it first. The
- * public campaign page (`/c/:slug`) is a separate branch of the route tree
- * and is never gated: a KOL applying has no reason to hold the code.
+ * marketer must never be locked out of their own tool by a missing env
+ * var. With a code configured, every dashboard route asks for it first.
  */
-const DashboardGate = () => {
+const CodeGate = () => {
   const required = dashboardCode;
   const expected = useMemo(() => (required ? unlockRecord(required) : null), [required]);
 
@@ -121,23 +150,130 @@ const DashboardGate = () => {
   if (!expected || unlocked) return <Outlet />;
 
   return (
-    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6 font-sans">
-      <div className="w-full max-w-sm bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 bg-slate-900 rounded-md flex items-center justify-center text-white font-bold text-base">
-            FX
-          </div>
-          <p className="font-bold text-slate-800 text-sm tracking-tight">FX Creations</p>
+    <GateShell>
+      <h1 className="mt-7 text-xl font-bold text-slate-900">Dashboard access</h1>
+      <p className="mt-1.5 text-sm text-slate-500">
+        This area is for the FX Creations marketing team. Enter the access code to continue.
+      </p>
+
+      <form onSubmit={submit} className="mt-6 space-y-3">
+        <label htmlFor="dashboard-access-code" className="sr-only">
+          Access code
+        </label>
+        <div className="relative">
+          <Lock
+            size={15}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+          />
+          <input
+            id="dashboard-access-code"
+            type="password"
+            value={value}
+            autoFocus
+            autoComplete="current-password"
+            placeholder="Access code"
+            onChange={(event) => {
+              setValue(event.target.value);
+              if (error) setError(null);
+            }}
+            className="w-full pl-9 pr-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+          />
         </div>
 
-        <h1 className="mt-7 text-xl font-bold text-slate-900">Dashboard access</h1>
+        {error ? (
+          <p
+            role="alert"
+            className="flex items-start gap-1.5 text-xs text-rose-600 leading-relaxed"
+          >
+            <AlertCircle size={13} className="mt-0.5 flex-shrink-0" />
+            {error}
+          </p>
+        ) : null}
+
+        <button
+          type="submit"
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800"
+        >
+          <KeyRound size={14} /> Unlock dashboard
+        </button>
+      </form>
+
+      <p className="mt-6 text-xs text-slate-400 leading-relaxed">
+        This gate keeps casual visitors out of the CRM. It is not a substitute for controlling
+        who can open the underlying Google Sheet.
+      </p>
+    </GateShell>
+  );
+};
+
+/**
+ * The multi-tenant sign-in gate.
+ *
+ * This is the real boundary: Supabase checks the credentials, row level
+ * security checks that the account belongs to the workspace it is about
+ * to open. Nothing behind this screen is reachable without a session.
+ */
+const AuthGate = () => {
+  const { session, loading, activeWorkspaceId, signInWithPassword, signOut } = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const submit = useCallback(
+    async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      setError(null);
+      setSubmitting(true);
+      try {
+        const message = await signInWithPassword(email, password);
+        // The message is what Supabase says is wrong; the password itself
+        // is never stored and never logged.
+        if (message) setError(message);
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [email, password, signInWithPassword],
+  );
+
+  if (loading) {
+    return (
+      <GateShell>
+        <Loader2 size={28} className="mx-auto mt-8 animate-spin text-slate-300" />
+        <p className="mt-4 text-center text-sm text-slate-500">Checking your session…</p>
+      </GateShell>
+    );
+  }
+
+  if (!session) {
+    return (
+      <GateShell>
+        <h1 className="mt-7 text-xl font-bold text-slate-900">Sign in</h1>
         <p className="mt-1.5 text-sm text-slate-500">
-          This area is for the FX Creations marketing team. Enter the access code to continue.
+          This area is for the marketing team. Sign in to open your workspace.
         </p>
 
         <form onSubmit={submit} className="mt-6 space-y-3">
-          <label htmlFor="dashboard-access-code" className="sr-only">
-            Access code
+          <label htmlFor="dashboard-signin-email" className="sr-only">
+            Email
+          </label>
+          <input
+            id="dashboard-signin-email"
+            type="email"
+            value={email}
+            autoFocus
+            autoComplete="username"
+            placeholder="you@company.com"
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (error) setError(null);
+            }}
+            className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+          />
+
+          <label htmlFor="dashboard-signin-password" className="sr-only">
+            Password
           </label>
           <div className="relative">
             <Lock
@@ -145,14 +281,13 @@ const DashboardGate = () => {
               className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
             />
             <input
-              id="dashboard-access-code"
+              id="dashboard-signin-password"
               type="password"
-              value={value}
-              autoFocus
+              value={password}
               autoComplete="current-password"
-              placeholder="Access code"
+              placeholder="Password"
               onChange={(event) => {
-                setValue(event.target.value);
+                setPassword(event.target.value);
                 if (error) setError(null);
               }}
               className="w-full pl-9 pr-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
@@ -171,19 +306,58 @@ const DashboardGate = () => {
 
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800"
+            disabled={submitting}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800 disabled:opacity-60"
           >
-            <KeyRound size={14} /> Unlock dashboard
+            {submitting ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <LogIn size={14} />
+            )}
+            {submitting ? "Signing in…" : "Sign in"}
           </button>
         </form>
+      </GateShell>
+    );
+  }
 
-        <p className="mt-6 text-xs text-slate-400 leading-relaxed">
-          This gate keeps casual visitors out of the CRM. It is not a substitute for controlling
-          who can open the underlying Google Sheet.
+  if (!activeWorkspaceId) {
+    return (
+      <GateShell>
+        <div className="mt-8 w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+          <Users size={22} />
+        </div>
+        <h1 className="mt-5 text-xl font-bold text-slate-900 text-center">No workspace yet</h1>
+        <p className="mt-2 text-sm text-slate-500 text-center leading-relaxed">
+          Your account is not a member of any workspace. Ask the workspace owner for an invite,
+          then sign in again.
         </p>
-      </div>
-    </div>
-  );
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          className="mt-6 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 border border-slate-200 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Sign out
+        </button>
+      </GateShell>
+    );
+  }
+
+  return <Outlet />;
+};
+
+/**
+ * Wraps the dashboard routes.
+ *
+ * Two gates, never both: with a Supabase project configured the sign-in
+ * screen is the boundary; without one, the original access-code gate
+ * applies unchanged. The public campaign page (`/c/:slug`) is a separate
+ * branch of the route tree and is never gated — a KOL applying has no
+ * reason to hold a code or an account.
+ */
+const DashboardGate = () => {
+  if (!isSupabaseConfigured) return <CodeGate />;
+  return <AuthGate />;
 };
 
 export default DashboardGate;
