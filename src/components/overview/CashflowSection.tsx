@@ -111,7 +111,7 @@ const CashflowSection = () => {
                   <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
                     {AGEING_LABELS[bucket]}
                   </p>
-                  <p className="mt-2 text-xl font-bold text-slate-800">
+                  <p className="mt-2 text-xl font-bold text-slate-900 tabular-nums">
                     {formatHkd(total.totalHkd)}
                   </p>
                   <p className="text-xs text-slate-500 mt-0.5">

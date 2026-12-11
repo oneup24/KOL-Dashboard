@@ -335,6 +335,19 @@ export interface NavItem {
   badge?: number;
 }
 
+/**
+ * A labelled group of navigation entries.
+ *
+ * The sidebar reads the 3+1 architecture — CRM, Commerce, Finance and the
+ * system pages — as named groups rather than one flat list, so the operator
+ * can see which pillar a screen belongs to before clicking it.
+ */
+export interface NavSection {
+  id: string;
+  label: string;
+  itemIds: TabId[];
+}
+
 // === Applications / KOL-facing form ===
 
 export interface Store {

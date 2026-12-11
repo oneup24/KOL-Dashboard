@@ -5,7 +5,7 @@ import PageContainer from "@/components/layout/PageContainer";
 import Sidebar from "@/components/layout/Sidebar";
 import SupabaseSyncBanner from "@/components/shared/SupabaseSyncBanner";
 import SyncBanner from "@/components/shared/SyncBanner";
-import { navItems } from "@/data/dashboardMeta";
+import { UI_VERSION, navItems, navSections } from "@/data/dashboardMeta";
 
 const DashboardLayout = () => {
   const [isSidebarOpen, setSidebarOpen] = useState<boolean>(true);
@@ -15,6 +15,8 @@ const DashboardLayout = () => {
         isOpen={isSidebarOpen}
         onClose={() => setSidebarOpen(false)}
         navItems={navItems}
+        navSections={navSections}
+        uiVersion={`${UI_VERSION.id} · ${UI_VERSION.codename}`}
       />
       <main className="flex-1 flex flex-col h-screen overflow-hidden">
         <Header onToggleSidebar={() => setSidebarOpen((v) => !v)} />

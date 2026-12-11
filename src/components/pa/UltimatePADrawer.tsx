@@ -279,7 +279,7 @@ const UltimatePADrawer = ({ open, onClose }: UltimatePADrawerProps) => {
         className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
       />
 
-      <aside className="relative w-full max-w-lg h-full bg-white shadow-2xl flex flex-col">
+      <aside className="relative w-full sm:max-w-lg h-full bg-white shadow-2xl flex flex-col">
         <div className="flex items-start justify-between px-5 py-4 border-b border-slate-100">
           <div className="flex items-start gap-3">
             <span className="p-2 rounded-lg bg-slate-900 text-white">
@@ -475,7 +475,7 @@ const UltimatePADrawer = ({ open, onClose }: UltimatePADrawerProps) => {
                 ) : null}
               </div>
 
-              <div className="px-4 py-3 border-t border-slate-100 bg-white">
+              <div className="sticky bottom-0 px-4 py-3 border-t border-slate-200/80 bg-white">
                 <p className="text-xs font-medium text-slate-500 mb-2">AI drafts. You approve.</p>
                 <div className="flex gap-2">
                   <button

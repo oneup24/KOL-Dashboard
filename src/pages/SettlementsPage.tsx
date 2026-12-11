@@ -425,7 +425,7 @@ const SettlementsPage = () => {
                     </p>
                   </div>
 
-                  <p className="font-bold text-slate-800 lg:text-right shrink-0">
+                  <p className="font-bold text-slate-900 tabular-nums lg:text-right shrink-0">
                     {s.direction === "in" ? "+" : "-"}
                     {formatHkd(s.amountHkd)}
                   </p>

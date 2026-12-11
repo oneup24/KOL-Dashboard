@@ -18,16 +18,16 @@ const SectionCard = ({
   noPadding,
 }: SectionCardProps) => (
   <div
-    className={`bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden ${className}`}
+    className={`bg-white rounded-xl border border-slate-200/80 overflow-hidden ${className}`}
   >
     {title || action || description ? (
       <div
-        className={`flex justify-between items-start border-b border-slate-100 ${
+        className={`flex flex-wrap gap-3 justify-between items-start border-b border-slate-200/80 ${
           noPadding ? "" : "px-6 py-4"
         }`}
       >
         <div>
-          {title ? <h3 className="text-lg font-bold text-slate-800">{title}</h3> : null}
+          {title ? <h3 className="text-lg font-semibold text-slate-900">{title}</h3> : null}
           {description ? (
             <p className="text-sm text-slate-500 mt-0.5">{description}</p>
           ) : null}

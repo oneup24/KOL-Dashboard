@@ -82,12 +82,12 @@ const unlockRecord = (code: string): UnlockRecord => ({
  */
 const GateShell = ({ children }: { children: ReactNode }) => (
   <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6 font-sans">
-    <div className="w-full max-w-sm bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+    <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200/80 p-8">
       <div className="flex items-center gap-2.5">
-        <div className="w-9 h-9 bg-slate-900 rounded-md flex items-center justify-center text-white font-bold text-base">
-          FX
+        <div className="w-9 h-9 bg-slate-900 rounded-md flex items-center justify-center text-white font-semibold text-[11px] tracking-tight">
+          L1
         </div>
-        <p className="font-bold text-slate-800 text-sm tracking-tight">FX Creations</p>
+        <p className="font-semibold text-slate-900 text-sm tracking-tight">LegionOne</p>
       </div>
       {children}
     </div>
@@ -153,7 +153,7 @@ const CodeGate = () => {
     <GateShell>
       <h1 className="mt-7 text-xl font-bold text-slate-900">Dashboard access</h1>
       <p className="mt-1.5 text-sm text-slate-500">
-        This area is for the FX Creations marketing team. Enter the access code to continue.
+        This area is for the LegionOne marketing team. Enter the access code to continue.
       </p>
 
       <form onSubmit={submit} className="mt-6 space-y-3">

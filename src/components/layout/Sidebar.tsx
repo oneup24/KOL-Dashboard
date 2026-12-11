@@ -1,89 +1,124 @@
+import { useMemo } from "react";
 import { NavLink } from "react-router-dom";
-import { Download, Star, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useApplications } from "@/context/ApplicationsContext";
-import type { TabId } from "@/types";
+import { useAuth } from "@/context/AuthContext";
+import type { NavItem, NavSection } from "@/types";
 
 interface SidebarProps {
   isOpen: boolean;
   onClose: () => void;
-  navItems: { id: TabId; name: string; icon: typeof Star }[];
+  navItems: NavItem[];
+  navSections: NavSection[];
+  /** Shown in the footer pill, e.g. "UI v1 · Executive Slate". */
+  uiVersion: string;
 }
 
-const Sidebar = ({ isOpen, onClose, navItems }: SidebarProps) => {
+/**
+ * The dashboard navigation.
+ *
+ * Entries are grouped by the 3+1 architecture — Overview, CRM, Commerce,
+ * Finance, then the system pages — so the operator always knows which pillar
+ * a screen belongs to. Everything clickable here navigates; there are no
+ * decorative buttons, and the iteration the build belongs to is named at the
+ * foot so feedback can be pinned to a version.
+ */
+const Sidebar = ({ isOpen, onClose, navItems, navSections, uiVersion }: SidebarProps) => {
   const { newCount } = useApplications();
+  const { workspaces, activeWorkspaceId } = useAuth();
+
+  const workspaceName = useMemo(
+    () =>
+      workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.name ??
+      "3+1 Operations",
+    [workspaces, activeWorkspaceId],
+  );
+
+  // Resolved once: a section holds ids, and the label and icon live on the
+  // item, so neither is ever written down twice.
+  const itemsById = useMemo(
+    () => new Map<NavItem["id"], NavItem>(navItems.map((item) => [item.id, item])),
+    [navItems],
+  );
+
   return (
-    <aside
-      className={`bg-white border-r border-slate-200 w-64 flex-shrink-0 transition-all duration-300 fixed md:relative z-20 h-full ${
-        isOpen ? "ml-0" : "-ml-64"
-      }`}
-    >
-      <div className="h-16 flex items-center justify-between px-6 border-b border-slate-100">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-slate-900 rounded-md flex items-center justify-center text-white font-bold text-xl">
-            FX
+    <aside className={
+  "bg-white border-r border-slate-200/80 w-64 flex-shrink-0 transition-all duration-300 fixed md:relative z-20 h-full " +
+    (isOpen ? "ml-0" : "-ml-64")
+    }>
+      <div className="h-16 flex items-center justify-between px-5 border-b border-slate-200/80">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 bg-slate-900 rounded-md flex items-center justify-center text-white font-semibold text-[11px] tracking-tight">
+            L1
           </div>
-          <span className="font-bold text-lg text-slate-800 tracking-tight">Creations</span>
+          <div className="min-w-0">
+            <p className="font-semibold text-sm text-slate-900 leading-none tracking-tight truncate">
+              LegionOne
+            </p>
+            <p className="text-[11px] text-slate-500 mt-1 truncate">{workspaceName}</p>
+          </div>
         </div>
         <button
           type="button"
           aria-label="Close sidebar"
-          className="md:hidden text-slate-400 hover:text-slate-600"
+          className="md:hidden text-slate-400 hover:text-slate-600 shrink-0"
           onClick={onClose}
         >
           <X size={20} />
         </button>
       </div>
 
-      <div className="p-4 overflow-y-auto h-[calc(100vh-4rem)] scrollbar-thin">
-        <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4 mt-2 px-3">
-          Menu
-        </div>
-        <nav className="space-y-1">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const badge = item.id === "applications" && newCount > 0 ? newCount : undefined;
+      <div className="flex flex-col h-[calc(100vh-4rem)]">
+        <nav className="flex-1 overflow-y-auto px-3 py-4 scrollbar-thin">
+          {navSections.map((section, index) => {
+            const items = section.itemIds
+              .map((id) => itemsById.get(id))
+              .filter((item): item is NavItem => item !== undefined);
+            if (items.length === 0) return null;
+
             return (
-              <NavLink
-                key={item.id}
-                to={`/${item.id}`}
-                onClick={onClose}
-                className={({ isActive }) =>
-                  `w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? "bg-slate-900 text-white"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  }`
-                }
-              >
-                <Icon size={18} />
-                <span className="flex-1 text-left">{item.name}</span>
-                {badge ? (
-                  <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[10px] font-bold rounded-full bg-rose-500 text-white">
-                    {badge}
-                  </span>
-                ) : null}
-              </NavLink>
+              <div key={section.id} className={index === 0 ? "" : "mt-5"}>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5 px-3">
+                  {section.label}
+                </p>
+                <div className="space-y-0.5">
+                  {items.map((item) => {
+                    const Icon = item.icon;
+                    const badge =
+                      item.id === "applications" && newCount > 0 ? newCount : undefined;
+                    return (
+                      <NavLink
+                        key={item.id}
+                        to={`/${item.id}`}
+                        onClick={onClose}
+                        className={({ isActive }) =>
+                          "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors " +
+                          (isActive
+                            ? "bg-slate-900 text-white"
+                            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900")
+                        }
+                      >
+                        <Icon size={17} />
+                        <span className="flex-1 text-left truncate">{item.name}</span>
+                        {badge ? (
+                          <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[10px] font-bold rounded-full bg-rose-500 text-white tabular-nums">
+                            {badge}
+                          </span>
+                        ) : null}
+                      </NavLink>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
         </nav>
 
-        <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4 mt-8 px-3">
-          Tools
+        <div className="px-4 pb-4 pt-1">
+          <p className="text-[11px] text-slate-400 border border-slate-200/80 rounded-md px-2.5 py-1.5 bg-slate-50">
+            {uiVersion}
+          </p>
         </div>
-        <nav className="space-y-1">
-          <button
-            type="button"
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
-          >
-            <Star size={18} /> Watchlist
-          </button>
-          <button
-            type="button"
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
-          >
-            <Download size={18} /> Export Data
-          </button>
-        </nav>
       </div>
     </aside>
   );

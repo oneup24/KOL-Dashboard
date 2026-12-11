@@ -9,7 +9,7 @@
     height: 100%;
   }
   body {
-    @apply font-sans text-slate-800 antialiased;
+    @apply font-sans text-slate-900 antialiased;
   }
 }
 

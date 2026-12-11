@@ -310,42 +310,44 @@ const CommercePage = () => {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs font-medium text-slate-500 border-b border-slate-100">
-                    <th className="px-6 py-3">Order</th>
-                    <th className="px-6 py-3">Client</th>
-                    <th className="px-6 py-3">Fulfil from</th>
-                    <th className="px-6 py-3 text-right">Units</th>
-                    <th className="px-6 py-3 text-right">Total</th>
-                    <th className="px-6 py-3 text-right">Margin</th>
-                    <th className="px-6 py-3">Status</th>
-                    <th className="px-6 py-3 text-right">Action</th>
+                    <th className="px-4 py-3">Order</th>
+                    <th className="px-4 py-3">Client</th>
+                    <th className="px-4 py-3 whitespace-nowrap">Fulfil from</th>
+                    <th className="px-4 py-3 text-right">Units</th>
+                    <th className="px-4 py-3 text-right">Total</th>
+                    <th className="px-4 py-3 text-right">Margin</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visibleOrders.map((order) => (
                     <tr key={order.id} className="border-b border-slate-50 last:border-0">
-                      <td className="px-6 py-3">
-                        <p className="font-medium text-slate-800">{order.id}</p>
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-slate-900 whitespace-nowrap tabular-nums">
+                          {order.id}
+                        </p>
                         <p className="text-xs text-slate-500">
                           {order.orderType === "quotation" ? "Quotation" : "Sales order"}
                         </p>
                       </td>
-                      <td className="px-6 py-3 text-slate-700">{order.clientName}</td>
-                      <td className="px-6 py-3 text-slate-600">
+                      <td className="px-4 py-3 text-slate-700">{order.clientName}</td>
+                      <td className="px-4 py-3 text-slate-600">
                         {warehouseName(order.warehouseId)}
                       </td>
-                      <td className="px-6 py-3 text-right text-slate-700">
+                      <td className="px-4 py-3 text-right text-slate-700 tabular-nums">
                         {String(orderUnits(order))}
                       </td>
-                      <td className="px-6 py-3 text-right font-medium text-slate-800">
+                      <td className="px-4 py-3 text-right font-medium text-slate-900 tabular-nums">
                         {formatHkd(order.totalHkd)}
                       </td>
-                      <td className="px-6 py-3 text-right text-slate-700">
+                      <td className="px-4 py-3 text-right text-slate-700 tabular-nums">
                         {String(orderMargin(order))}%
                       </td>
-                      <td className="px-6 py-3">
+                      <td className="px-4 py-3">
                         <CommerceStatusBadge status={order.status} />
                       </td>
-                      <td className="px-6 py-3 text-right">
+                      <td className="px-4 py-3 text-right">
                         {order.status === "invoiced" ? (
                           <span className="text-xs text-slate-500">
                             {order.settlementId ?? "Invoiced"}
@@ -418,20 +420,20 @@ const CommercePage = () => {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs font-medium text-slate-500 border-b border-slate-100">
-                    <th className="px-6 py-3">SKU</th>
-                    <th className="px-6 py-3">Product</th>
-                    <th className="px-6 py-3 text-right">Price</th>
-                    <th className="px-6 py-3 text-right">Cost</th>
-                    <th className="px-6 py-3 text-right">Margin</th>
+                    <th className="px-4 py-3">SKU</th>
+                    <th className="px-4 py-3">Product</th>
+                    <th className="px-4 py-3 text-right">Price</th>
+                    <th className="px-4 py-3 text-right">Cost</th>
+                    <th className="px-4 py-3 text-right">Margin</th>
                     {warehouses.map((warehouse) => (
-                      <th key={warehouse.id} className="px-6 py-3 text-right">
+                      <th key={warehouse.id} className="px-4 py-3 text-right">
                         {warehouse.name}
                       </th>
                     ))}
-                    <th className="px-6 py-3 text-right">Total</th>
-                    <th className="px-6 py-3 text-right">Threshold</th>
-                    <th className="px-6 py-3">Stock</th>
-                    <th className="px-6 py-3 text-right">Restock</th>
+                    <th className="px-4 py-3 text-right">Total</th>
+                    <th className="px-4 py-3 text-right">Threshold</th>
+                    <th className="px-4 py-3">Stock</th>
+                    <th className="px-4 py-3 text-right">Restock</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -446,35 +448,35 @@ const CommercePage = () => {
                         : 0;
                     return (
                       <tr key={product.sku} className="border-b border-slate-50 last:border-0">
-                        <td className="px-6 py-3 font-medium text-slate-800">{product.sku}</td>
-                        <td className="px-6 py-3 text-slate-700">{product.name}</td>
-                        <td className="px-6 py-3 text-right text-slate-700">
+                        <td className="px-4 py-3 font-medium text-slate-800">{product.sku}</td>
+                        <td className="px-4 py-3 text-slate-700">{product.name}</td>
+                        <td className="px-4 py-3 text-right text-slate-700 tabular-nums">
                           {formatHkd(product.unitPriceHkd)}
                         </td>
-                        <td className="px-6 py-3 text-right text-slate-600">
+                        <td className="px-4 py-3 text-right text-slate-600 tabular-nums">
                           {formatHkd(product.unitCostHkd)}
                         </td>
-                        <td className="px-6 py-3 text-right text-slate-700">
+                        <td className="px-4 py-3 text-right text-slate-700 tabular-nums">
                           {String(margin)}%
                         </td>
                         {warehouses.map((warehouse) => (
                           <td
                             key={warehouse.id}
-                            className="px-6 py-3 text-right text-slate-700"
+                            className="px-4 py-3 text-right text-slate-700 tabular-nums"
                           >
                             {String(stockIn(product, warehouse.id))}
                           </td>
                         ))}
-                        <td className="px-6 py-3 text-right font-medium text-slate-800">
+                        <td className="px-4 py-3 text-right font-medium text-slate-900 tabular-nums">
                           {String(totalStock(product))}
                         </td>
-                        <td className="px-6 py-3 text-right text-slate-600">
+                        <td className="px-4 py-3 text-right text-slate-600 tabular-nums">
                           {String(product.reorderThreshold)}
                         </td>
-                        <td className="px-6 py-3">
+                        <td className="px-4 py-3">
                           <StockBadge low={isLowStock(product)} />
                         </td>
-                        <td className="px-6 py-3">
+                        <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-1">
                             <button
                               type="button"
