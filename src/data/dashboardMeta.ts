@@ -3,6 +3,7 @@ import {
   Calendar as CalendarIcon,
   DollarSign,
   Inbox,
+  Package,
   Settings2,
   TrendingUp,
   Users,
@@ -55,6 +56,7 @@ export const navItems = [
   { id: "applications" as const, name: "Applications", icon: Inbox },
   { id: "kols" as const, name: "CRM / KOLs", icon: Users },
   { id: "settlements" as const, name: "Settlements", icon: Wallet },
+  { id: "commerce" as const, name: "Commerce", icon: Package },
   { id: "reports" as const, name: "Reports", icon: TrendingUp },
   { id: "settings" as const, name: "Settings", icon: Settings2 },
 ];

@@ -1,4 +1,5 @@
 
+import { useState } from "react";
 import {
   Bell,
   CheckCircle2,
@@ -8,8 +9,10 @@ import {
   LogOut,
   Menu,
   Search,
+  Sparkles,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
+import UltimatePADrawer from "@/components/pa/UltimatePADrawer";
 import { useAuth } from "@/context/AuthContext";
 import { useSheets } from "@/context/SheetsContext";
 
@@ -22,6 +25,7 @@ const titleMap: Record<string, string> = {
   "/campaigns": "Campaigns",
   "/kols": "KOL Database",
   "/settlements": "Settlements",
+  "/commerce": "Commerce",
   "/reports": "Reports",
   "/applications": "Applications",
   "/settings": "Settings",
@@ -184,6 +188,7 @@ const AccountBlock = () => {
 
 const Header = ({ onToggleSidebar }: HeaderProps) => {
   const { pathname } = useLocation();
+  const [paOpen, setPaOpen] = useState(false);
   const title = pathname.startsWith("/campaigns/")
     ? "Campaign pipeline"
     : (titleMap[pathname] ?? "Dashboard");
@@ -203,6 +208,15 @@ const Header = ({ onToggleSidebar }: HeaderProps) => {
       </div>
 
       <div className="flex items-center gap-4 sm:gap-6">
+        <button
+          type="button"
+          onClick={() => setPaOpen(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white text-xs font-medium rounded-lg hover:bg-slate-800"
+          title="Ask the cross-pillar assistant for a draft"
+        >
+          <Sparkles size={14} />
+          Ultimate PA
+        </button>
         <SyncIndicator />
         <div className="relative hidden md:block">
           <Search
@@ -228,6 +242,8 @@ const Header = ({ onToggleSidebar }: HeaderProps) => {
 
         <AccountBlock />
       </div>
+
+      <UltimatePADrawer open={paOpen} onClose={() => setPaOpen(false)} />
     </header>
   );
 };

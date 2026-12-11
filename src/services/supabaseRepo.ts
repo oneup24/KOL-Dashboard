@@ -4,6 +4,9 @@ import type {
   Application,
   ApplicationStatus,
   Campaign,
+  CommerceLineItem,
+  CommerceOrder,
+  CommerceProduct,
   CampaignStatus,
   CrmEntity,
   CrmEntityType,
@@ -96,6 +99,38 @@ interface ApplicationRow {
   payload: Record<string, unknown> | null;
   settlement_id: string | null;
   applied_at: string;
+  updated_at: string;
+}
+
+interface CommerceProductRow {
+  id: string;
+  workspace_id: string;
+  sku: string;
+  name: string;
+  unit_price_hkd: number | string;
+  unit_cost_hkd: number | string;
+  stock_by_warehouse: Record<string, number> | null;
+  reorder_threshold: number;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface CommerceOrderRow {
+  id: string;
+  workspace_id: string;
+  order_type: string;
+  status: string;
+  client_entity_id: string;
+  client_name: string;
+  warehouse_id: string;
+  line_items: CommerceLineItem[] | null;
+  total_hkd: number | string;
+  cost_hkd: number | string;
+  stock_deducted: boolean;
+  settlement_id: string | null;
+  notes: string | null;
+  created_at: string;
   updated_at: string;
 }
 
@@ -244,6 +279,36 @@ const applicationFromRow = (row: ApplicationRow): Application => {
   };
 };
 
+const productFromRow = (row: CommerceProductRow): CommerceProduct => ({
+  id: row.id,
+  sku: row.sku,
+  name: row.name,
+  unitPriceHkd: Number(row.unit_price_hkd ?? 0),
+  unitCostHkd: Number(row.unit_cost_hkd ?? 0),
+  stockByWarehouse: row.stock_by_warehouse ?? {},
+  reorderThreshold: row.reorder_threshold ?? 0,
+  status: row.status === "archived" ? "archived" : "active",
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+const orderFromRow = (row: CommerceOrderRow): CommerceOrder => ({
+  id: row.id,
+  orderType: row.order_type === "sales_order" ? "sales_order" : "quotation",
+  status: row.status as CommerceOrder["status"],
+  clientEntityId: row.client_entity_id,
+  clientName: row.client_name,
+  warehouseId: row.warehouse_id,
+  lineItems: row.line_items ?? [],
+  totalHkd: Number(row.total_hkd ?? 0),
+  costHkd: Number(row.cost_hkd ?? 0),
+  stockDeducted: row.stock_deducted === true,
+  settlementId: row.settlement_id ?? undefined,
+  notes: row.notes ?? undefined,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
 const settlementFromRow = (row: SettlementRow): SettlementRecord => ({
   id: row.id,
   category: row.category as SettlementRecord["category"],
@@ -290,6 +355,11 @@ export interface WorkspaceRepo {
 
   loadApplications(): Promise<Application[]>;
   saveApplication(application: Application): Promise<void>;
+
+  loadCommerceProducts(): Promise<CommerceProduct[]>;
+  saveCommerceProduct(product: CommerceProduct): Promise<void>;
+  loadCommerceOrders(): Promise<CommerceOrder[]>;
+  saveCommerceOrder(order: CommerceOrder): Promise<void>;
 }
 
 /**
@@ -581,6 +651,79 @@ export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
         { onConflict: "id" },
       );
       if (error) throw new Error(describe(error, "Could not save the application."));
+      });
+    },
+
+    // --- Commerce products ---
+
+    async loadCommerceProducts(): Promise<CommerceProduct[]> {
+      const { data, error } = await client
+        .from("commerce_products")
+        .select("*")
+        .eq("workspace_id", workspaceId);
+      if (error) throw new Error(describe(error, "Could not load the product list."));
+      return asRows<CommerceProductRow>(data).map(productFromRow);
+    },
+
+    async saveCommerceProduct(product: CommerceProduct): Promise<void> {
+      await enqueue(workspaceId, async () => {
+        /*
+         * The conflict target is the SKU, not the id: the database owns the
+         * product uuid, so a product created offline is matched by its SKU
+         * rather than by the placeholder id it was created with.
+         */
+        const { error } = await client.from("commerce_products").upsert(
+          {
+            workspace_id: workspaceId,
+            sku: product.sku,
+            name: product.name,
+            unit_price_hkd: product.unitPriceHkd,
+            unit_cost_hkd: product.unitCostHkd,
+            stock_by_warehouse: product.stockByWarehouse,
+            reorder_threshold: product.reorderThreshold,
+            status: product.status,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "workspace_id,sku" },
+        );
+        if (error) throw new Error(describe(error, "Could not save the product."));
+      });
+    },
+
+    // --- Commerce orders ---
+
+    async loadCommerceOrders(): Promise<CommerceOrder[]> {
+      const { data, error } = await client
+        .from("commerce_orders")
+        .select("*")
+        .eq("workspace_id", workspaceId);
+      if (error) throw new Error(describe(error, "Could not load the orders."));
+      return asRows<CommerceOrderRow>(data).map(orderFromRow);
+    },
+
+    async saveCommerceOrder(order: CommerceOrder): Promise<void> {
+      await enqueue(workspaceId, async () => {
+        const { error } = await client.from("commerce_orders").upsert(
+          {
+            id: order.id,
+            workspace_id: workspaceId,
+            order_type: order.orderType,
+            status: order.status,
+            client_entity_id: order.clientEntityId,
+            client_name: order.clientName,
+            warehouse_id: order.warehouseId,
+            line_items: order.lineItems,
+            total_hkd: order.totalHkd,
+            cost_hkd: order.costHkd,
+            stock_deducted: order.stockDeducted,
+            settlement_id: order.settlementId ?? null,
+            notes: order.notes ?? null,
+            created_at: order.createdAt,
+            updated_at: order.updatedAt,
+          },
+          { onConflict: "id" },
+        );
+        if (error) throw new Error(describe(error, "Could not save the order."));
       });
     },
   };

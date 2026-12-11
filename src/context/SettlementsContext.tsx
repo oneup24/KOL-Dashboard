@@ -55,6 +55,16 @@ export interface KolSettlementInput {
 interface SettlementsContextValue {
   settlements: SettlementRecord[];
   createSettlement: (input: NewSettlementInput) => SettlementRecord;
+  /**
+   * Raises a settlement that is already approved and locked, in one write.
+   *
+   * For records that must never exist in any other state — a client invoice
+   * derived from a commerce order is final the moment it is raised.
+   */
+  createLockedSettlement: (
+    input: NewSettlementInput,
+    approvedBy?: string,
+  ) => SettlementRecord;
   updateSettlement: (id: string, partial: EditableSettlementFields) => void;
   approveSettlement: (id: string, approvedBy?: string) => void;
   lockSettlement: (id: string) => void;
@@ -198,6 +208,50 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
         dueDate: input.dueDate,
         status: "draft",
         createdAt: now,
+        notes: input.notes?.trim() || undefined,
+      };
+      setSettlements((prev) => [created, ...prev]);
+      if (repo) {
+        void repo.saveSettlement(created).catch((err: unknown) => {
+          reportSyncIssue(
+            "settlements",
+            err instanceof Error ? err.message : "Could not save the settlement.",
+          );
+        });
+      }
+      return created;
+    },
+    [repo],
+  );
+
+  /**
+   * Creates a settlement straight into the locked state.
+   *
+   * The draft -> approved -> locked walk is three separate writes, so a
+   * caller that needs the end state immediately would otherwise persist three
+   * rows and leave the ledger briefly showing an editable draft. Here the
+   * record is built complete and saved once.
+   */
+  const createLockedSettlement = useCallback(
+    (input: NewSettlementInput, approvedBy = "Commerce order"): SettlementRecord => {
+      const now = new Date().toISOString();
+      const created: SettlementRecord = {
+        id: generateSettlementId(),
+        category: input.category,
+        direction: directionFor(input.category),
+        entityType: input.entityType,
+        entityId: input.entityId,
+        entityName: input.entityName.trim(),
+        referenceId: input.referenceId,
+        description: input.description.trim(),
+        amountHkd: input.amountHkd,
+        currency: "HKD",
+        dueDate: input.dueDate,
+        status: "locked",
+        createdAt: now,
+        approvedAt: now,
+        approvedBy,
+        lockedAt: now,
         notes: input.notes?.trim() || undefined,
       };
       setSettlements((prev) => [created, ...prev]);
@@ -428,6 +482,7 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
     () => ({
       settlements,
       createSettlement,
+      createLockedSettlement,
       updateSettlement,
       approveSettlement,
       lockSettlement,
@@ -441,6 +496,7 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
     [
       settlements,
       createSettlement,
+      createLockedSettlement,
       updateSettlement,
       approveSettlement,
       lockSettlement,

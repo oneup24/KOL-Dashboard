@@ -323,6 +323,7 @@ export type TabId =
   | "campaigns"
   | "kols"
   | "settlements"
+  | "commerce"
   | "reports"
   | "applications"
   | "settings";
@@ -523,6 +524,158 @@ export interface XeroPushResult {
   /** A short reason when ok is false. Never contains a token. */
   error?: string;
 }
+
+
+// === Commerce pillar (Milestone 4) ===
+
+/**
+ * One sellable SKU.
+ *
+ * `stockByWarehouse` is keyed by warehouse id, so a product can sit in more
+ * than one place and a sales order always says which stock it drew from.
+ * A JSON object rather than a join table: the warehouse list is short, fixed
+ * by the business, and always read as a whole.
+ */
+export interface CommerceProduct {
+  id: string;
+  sku: string;
+  name: string;
+  unitPriceHkd: number;
+  unitCostHkd: number;
+  stockByWarehouse: Record<string, number>;
+  /** Total stock at or below this is "low" and wants reordering. */
+  reorderThreshold: number;
+  status: "active" | "archived";
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * One line on a quotation or sales order.
+ *
+ * The name, price and cost are copied onto the line at the time of sale.
+ * A later price change must not rewrite history on an order already sent.
+ */
+export interface CommerceLineItem {
+  sku: string;
+  name: string;
+  quantity: number;
+  unitPriceHkd: number;
+  unitCostHkd: number;
+}
+
+export type CommerceOrderType = "quotation" | "sales_order";
+
+/**
+ * The document lifecycle:
+ *
+ *   quotation: draft -> sent -> confirmed (becomes a sales order)
+ *   sales order: draft -> confirmed (stock deducted) -> invoiced
+ *
+ * `invoiced` is terminal here: the money then lives in the settlements
+ * ledger, which owns it from that point on.
+ */
+export type CommerceOrderStatus =
+  | "draft"
+  | "sent"
+  | "confirmed"
+  | "fulfilled"
+  | "invoiced"
+  | "cancelled";
+
+export interface CommerceOrder {
+  id: string; // "QTN-20261211-A1B2" or "SO-20261211-C3D4"
+  orderType: CommerceOrderType;
+  status: CommerceOrderStatus;
+  clientEntityId: string;
+  clientName: string;
+  warehouseId: string;
+  lineItems: CommerceLineItem[];
+  totalHkd: number;
+  costHkd: number;
+  /** True once the stock for this order has been taken out of the warehouse. */
+  stockDeducted: boolean;
+  /** The settlement raised when the order was invoiced. */
+  settlementId?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// === Ultimate PA (the "+1" cross-pillar assistant) ===
+
+export type UltimatePaDraftType =
+  | "quotation_draft"
+  | "overdue_reminder"
+  | "reorder_po"
+  | "boss_brief";
+
+export type UltimatePaDraftStatus = "pending" | "approved" | "rejected";
+
+/**
+ * The draft's evidence, grouped by pillar.
+ *
+ * The drawer shows these as [CRM] / [Commerce] / [Finance] bullets so the
+ * boss can see what the suggestion is based on before approving it.
+ */
+export interface UltimatePaFindings {
+  crm: string[];
+  commerce: string[];
+  finance: string[];
+}
+
+export interface UltimatePaQuotationPayload {
+  clientEntityId: string;
+  clientName: string;
+  warehouseId: string;
+  lines: { sku: string; quantity: number }[];
+  notes: string;
+}
+
+export interface UltimatePaOverduePayload {
+  settlementId: string;
+  entityName: string;
+  message: string;
+  whatsapp: string;
+}
+
+export interface UltimatePaReorderPayload {
+  description: string;
+  supplierEntityId: string;
+  lines: { sku: string; quantity: number; unitCostHkd: number }[];
+}
+
+export interface UltimatePaBriefPayload {
+  text: string;
+}
+
+interface UltimatePaDraftBase<TType extends UltimatePaDraftType, TPayload> {
+  id: string;
+  type: TType;
+  title: string;
+  summary: string;
+  findings: UltimatePaFindings;
+  payload: TPayload;
+  rawInput: string;
+  sourceChannel: string;
+  status: UltimatePaDraftStatus;
+  createdAt: string;
+}
+
+/**
+ * A suggestion the AI produced and a human has not approved yet.
+ *
+ * The type and its payload are a discriminated union, so the Approve handler
+ * cannot reach for a field that belongs to a different draft type.
+ *
+ * Nothing in this shape is authoritative: the draft is a proposal. Only the
+ * Approve button turns it into an order or a settlement.
+ */
+export type UltimatePaDraft =
+  | UltimatePaDraftBase<"quotation_draft", UltimatePaQuotationPayload>
+  | UltimatePaDraftBase<"overdue_reminder", UltimatePaOverduePayload>
+  | UltimatePaDraftBase<"reorder_po", UltimatePaReorderPayload>
+  | UltimatePaDraftBase<"boss_brief", UltimatePaBriefPayload>;
 
 // === Messaging ===
 

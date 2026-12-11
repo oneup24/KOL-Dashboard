@@ -6,6 +6,7 @@ import { SheetsProvider } from "@/context/SheetsContext";
 import { AuthProvider } from "@/context/AuthContext";
 import { CrmEntitiesProvider } from "@/context/CrmEntitiesContext";
 import { SettlementsProvider } from "@/context/SettlementsContext";
+import { CommerceProvider } from "@/context/CommerceContext";
 import { MessageTemplatesProvider } from "@/components/shared/MessageTemplatesProvider";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import DashboardGate from "@/components/layout/DashboardGate";
@@ -20,6 +21,7 @@ import ReportsPage from "@/pages/ReportsPage";
 import ApplicationsPage from "@/pages/ApplicationsPage";
 import SettingsPage from "@/pages/SettingsPage";
 import SettlementsPage from "@/pages/SettlementsPage";
+import CommercePage from "@/pages/CommercePage";
 import PublicCampaignPage from "@/pages/public/PublicCampaignPage";
 import NotFoundPage from "@/pages/NotFoundPage";
 
@@ -77,7 +79,9 @@ const App = () => (
                     element={
                       <CrmEntitiesProvider>
                         <SettlementsProvider>
-                          <DashboardLayout />
+                          <CommerceProvider>
+                            <DashboardLayout />
+                          </CommerceProvider>
                         </SettlementsProvider>
                       </CrmEntitiesProvider>
                     }
@@ -88,6 +92,7 @@ const App = () => (
                     <Route path="/campaigns/:id" element={<CampaignDetailPage />} />
                     <Route path="/kols" element={<KolsPage />} />
                     <Route path="/settlements" element={<SettlementsPage />} />
+                    <Route path="/commerce" element={<CommercePage />} />
                     <Route path="/reports" element={<ReportsPage />} />
                     <Route path="/applications" element={<ApplicationsPage />} />
                     <Route path="/settings" element={<SettingsPage />} />
