@@ -19,9 +19,17 @@ interface HeaderProps {
 }
 
 const titleMap: Record<string, string> = {
-  "/overview": "Overview",
-  "/campaigns": "Campaigns",
-  "/kols": "CRM Directory",
+  "/overview": "Boss Overview",
+  "/crm/clients": "Clients",
+  "/crm/suppliers": "Suppliers",
+  "/crm/kols": "KOL Directory",
+  "/crm/staff": "Staff",
+  "/campaigns/kol": "KOL Campaigns",
+  "/campaigns/sales": "Sales Campaigns",
+  "/campaigns/supplier": "Supplier Seasonal",
+  "/campaigns/hr": "HR Hiring",
+  "/campaigns": "KOL Campaigns",
+  "/kols": "KOL Directory",
   "/settlements": "Settlements",
   "/commerce": "Commerce",
   "/reports": "Reports",
@@ -211,7 +219,7 @@ const Header = ({ onToggleSidebar }: HeaderProps) => {
         <button
           type="button"
           onClick={() => setPaOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white text-xs font-medium rounded-full hover:bg-slate-800 transition-colors"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white text-xs font-medium rounded-full hover:bg-slate-800 transition-colors shrink-0"
           title="Ask the cross-pillar assistant for a draft"
         >
           <Sparkles size={14} />

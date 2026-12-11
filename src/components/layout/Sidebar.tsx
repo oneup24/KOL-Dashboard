@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { NavLink } from "react-router-dom";
 import { X } from "lucide-react";
-import { useApplications } from "@/context/ApplicationsContext";
 import { useAuth } from "@/context/AuthContext";
 import type { NavItem, NavSection } from "@/types";
 
@@ -10,21 +9,24 @@ interface SidebarProps {
   onClose: () => void;
   navItems: NavItem[];
   navSections: NavSection[];
-  /** Shown in the footer pill, e.g. "UI v1 · Executive Slate". */
+  /** Shown in the footer pill, e.g. "UI v2 · Ramp Clarity". */
   uiVersion: string;
 }
 
 /**
  * The dashboard navigation.
  *
- * Entries are grouped by the 3+1 architecture — Overview, CRM, Commerce,
- * Finance, then the system pages — so the operator always knows which pillar
- * a screen belongs to. Everything clickable here navigates; there are no
+ * Entries are grouped by the 3+1 architecture — Overview, CRM, Campaigns,
+ * Commerce, Finance, then the system pages — so the operator always knows
+ * which pillar a screen belongs to. Every entry here navigates; there are no
  * decorative buttons, and the iteration the build belongs to is named at the
  * foot so feedback can be pinned to a version.
+ *
+ * The active entry is Action Blue rather than obsidian: obsidian is kept
+ * for the Ultimate PA control alone, so the one thing that speaks across
+ * every pillar stays visually unique.
  */
 const Sidebar = ({ isOpen, onClose, navItems, navSections, uiVersion }: SidebarProps) => {
-  const { newCount } = useApplications();
   const { workspaces, activeWorkspaceId } = useAuth();
 
   const workspaceName = useMemo(
@@ -42,13 +44,15 @@ const Sidebar = ({ isOpen, onClose, navItems, navSections, uiVersion }: SidebarP
   );
 
   return (
-    <aside className={
-  "bg-white border-r border-slate-200/80 w-64 flex-shrink-0 transition-all duration-300 fixed md:relative z-20 h-full " +
-    (isOpen ? "ml-0" : "-ml-64")
-    }>
+    <aside
+      className={
+        "bg-white border-r border-slate-200/80 w-64 flex-shrink-0 transition-all duration-300 fixed md:relative z-20 h-full " +
+        (isOpen ? "ml-0" : "-ml-64")
+      }
+    >
       <div className="h-16 flex items-center justify-between px-5 border-b border-slate-200/80">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 bg-slate-900 rounded-md flex items-center justify-center text-white font-semibold text-[11px] tracking-tight">
+          <div className="w-8 h-8 bg-[#0066cc] rounded-md flex items-center justify-center text-white font-semibold text-[11px] tracking-tight">
             L1
           </div>
           <div className="min-w-0">
@@ -84,25 +88,27 @@ const Sidebar = ({ isOpen, onClose, navItems, navSections, uiVersion }: SidebarP
                 <div className="space-y-0.5">
                   {items.map((item) => {
                     const Icon = item.icon;
-                    const badge =
-                      item.id === "applications" && newCount > 0 ? newCount : undefined;
                     return (
                       <NavLink
                         key={item.id}
-                        to={`/${item.id}`}
+                        to={item.path}
                         onClick={onClose}
                         className={({ isActive }) =>
                           "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors " +
                           (isActive
-                            ? "bg-slate-900 text-white"
+                            ? "bg-[#0066cc] text-white"
                             : "text-slate-600 hover:bg-slate-100 hover:text-slate-900")
                         }
                       >
                         <Icon size={17} />
                         <span className="flex-1 text-left truncate">{item.name}</span>
-                        {badge ? (
+                        {typeof item.badge === "number" ? (
                           <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[10px] font-bold rounded-full bg-rose-500 text-white tabular-nums">
-                            {badge}
+                            {item.badge}
+                          </span>
+                        ) : item.badge ? (
+                          <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                            {item.badge}
                           </span>
                         ) : null}
                       </NavLink>

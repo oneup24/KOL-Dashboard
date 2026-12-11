@@ -1,54 +1,16 @@
 import {
   Activity,
-  Calendar as CalendarIcon,
-  DollarSign,
-  Inbox,
+  Briefcase,
+  Building2,
+  Megaphone,
   Package,
   Settings2,
   TrendingUp,
+  UserCog,
   Users,
   Wallet,
 } from "lucide-react";
-import type { KpiStat, NavSection } from "@/types";
-
-export const kpiData: KpiStat[] = [
-  {
-    title: "Total Reach",
-    value: "2.4M",
-    change: "+12.5%",
-    isPositive: true,
-    icon: Users,
-    color: "text-blue-500",
-    bg: "bg-blue-100",
-  },
-  {
-    title: "Engagement Rate",
-    value: "4.8%",
-    change: "+0.8%",
-    isPositive: true,
-    icon: Activity,
-    color: "text-indigo-500",
-    bg: "bg-indigo-100",
-  },
-  {
-    title: "Campaign ROI",
-    value: "320%",
-    change: "-2.4%",
-    isPositive: false,
-    icon: TrendingUp,
-    color: "text-emerald-500",
-    bg: "bg-emerald-100",
-  },
-  {
-    title: "Total Spend",
-    value: "$45,200",
-    change: "+5.1%",
-    isPositive: true,
-    icon: DollarSign,
-    color: "text-rose-500",
-    bg: "bg-rose-100",
-  },
-];
+import type { NavItem, NavSection } from "@/types";
 
 /**
  * The named UI iteration this build ships.
@@ -56,29 +18,63 @@ export const kpiData: KpiStat[] = [
  * Shown once, small, at the foot of the sidebar, so the founder can say
  * "the spacing on UI v1 was wrong" and know exactly which build they meant.
  */
-export const UI_VERSION = { id: "UI v1", codename: "Executive Slate" } as const;
+export const UI_VERSION = { id: "UI v2", codename: "Ramp Clarity" } as const;
 
-export const navItems = [
-  { id: "overview" as const, name: "Overview", icon: Activity },
-  { id: "campaigns" as const, name: "Campaigns", icon: CalendarIcon },
-  { id: "applications" as const, name: "Applications", icon: Inbox },
-  { id: "kols" as const, name: "CRM Directory", icon: Users },
-  { id: "settlements" as const, name: "Settlements", icon: Wallet },
-  { id: "commerce" as const, name: "Commerce", icon: Package },
-  { id: "reports" as const, name: "Reports", icon: TrendingUp },
-  { id: "settings" as const, name: "Settings", icon: Settings2 },
+/**
+ * Every screen the sidebar reaches.
+ *
+ * The route lives on the item, not beside the id: the CRM and campaign
+ * sub-sections sit under their own paths, so a sub-section is a real screen
+ * with its own tailored layout rather than a tab inside another page.
+ */
+export const navItems: NavItem[] = [
+  { id: "overview", name: "Boss Overview", icon: Activity, path: "/overview" },
+
+  { id: "crm-clients", name: "Clients", icon: Building2, path: "/crm/clients" },
+  { id: "crm-suppliers", name: "Suppliers", icon: Package, path: "/crm/suppliers" },
+  { id: "crm-kols", name: "KOLs", icon: Users, path: "/crm/kols" },
+  { id: "crm-staff", name: "Staff", icon: UserCog, path: "/crm/staff" },
+
+  { id: "campaigns-kol", name: "KOL Campaigns", icon: Megaphone, path: "/campaigns/kol" },
+  { id: "campaigns-sales", name: "Sales Campaigns", icon: Briefcase, path: "/campaigns/sales" },
+  {
+    id: "campaigns-supplier",
+    name: "Supplier Seasonal",
+    icon: Package,
+    path: "/campaigns/supplier",
+    badge: "Soon",
+    comingSoon: true,
+  },
+  {
+    id: "campaigns-hr",
+    name: "HR Hiring",
+    icon: UserCog,
+    path: "/campaigns/hr",
+    badge: "Soon",
+    comingSoon: true,
+  },
+
+  { id: "commerce", name: "Commerce", icon: Package, path: "/commerce" },
+  { id: "settlements", name: "Settlements", icon: Wallet, path: "/settlements" },
+  { id: "reports", name: "Reports", icon: TrendingUp, path: "/reports" },
+  { id: "settings", name: "Settings", icon: Settings2, path: "/settings" },
 ];
 
 /**
  * The 3+1 architecture, as the sidebar groups it.
  *
- * Overview on its own, then the three pillars in the order the business runs
- * them, then the system pages. Ids rather than copies of the items, so a
- * label or icon is only ever defined once, in `navItems`.
+ * Overview on its own, then CRM and Campaigns, then the three pillars, then
+ * the system pages. Ids rather than copies of the items, so a label or icon
+ * is only ever defined once, in `navItems`.
  */
 export const navSections: NavSection[] = [
   { id: "overview", label: "Overview", itemIds: ["overview"] },
-  { id: "crm", label: "01 · CRM", itemIds: ["kols", "campaigns", "applications"] },
+  { id: "crm", label: "01 · CRM", itemIds: ["crm-clients", "crm-suppliers", "crm-kols", "crm-staff"] },
+  {
+    id: "campaigns",
+    label: "Campaigns",
+    itemIds: ["campaigns-kol", "campaigns-sales", "campaigns-supplier", "campaigns-hr"],
+  },
   { id: "commerce", label: "02 · Commerce", itemIds: ["commerce"] },
   { id: "finance", label: "03 · Finance", itemIds: ["settlements", "reports"] },
   { id: "system", label: "System", itemIds: ["settings"] },

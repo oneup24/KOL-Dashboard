@@ -7,6 +7,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { CrmEntitiesProvider } from "@/context/CrmEntitiesContext";
 import { SettlementsProvider } from "@/context/SettlementsContext";
 import { CommerceProvider } from "@/context/CommerceContext";
+import { SalesCampaignsProvider } from "@/context/SalesCampaignsContext";
 import { MessageTemplatesProvider } from "@/components/shared/MessageTemplatesProvider";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import DashboardGate from "@/components/layout/DashboardGate";
@@ -17,6 +18,9 @@ import OverviewPage from "@/pages/OverviewPage";
 import CampaignsPage from "@/pages/CampaignsPage";
 import CampaignDetailPage from "@/pages/CampaignDetailPage";
 import KolsPage from "@/pages/KolsPage";
+import CrmSectionPage from "@/pages/CrmSectionPage";
+import SalesCampaignsPage from "@/pages/SalesCampaignsPage";
+import ComingSoonCampaignsPage from "@/pages/ComingSoonCampaignsPage";
 import ReportsPage from "@/pages/ReportsPage";
 import ApplicationsPage from "@/pages/ApplicationsPage";
 import SettingsPage from "@/pages/SettingsPage";
@@ -80,7 +84,9 @@ const App = () => (
                       <CrmEntitiesProvider>
                         <SettlementsProvider>
                           <CommerceProvider>
-                            <DashboardLayout />
+                            <SalesCampaignsProvider>
+                              <DashboardLayout />
+                            </SalesCampaignsProvider>
                           </CommerceProvider>
                         </SettlementsProvider>
                       </CrmEntitiesProvider>
@@ -88,13 +94,35 @@ const App = () => (
                   >
                     <Route path="/" element={<Navigate to="/overview" replace />} />
                     <Route path="/overview" element={<OverviewPage />} />
-                    <Route path="/campaigns" element={<CampaignsPage />} />
+
+                    {/* CRM — one tailored screen per counterparty group. */}
+                    <Route path="/crm/clients" element={<CrmSectionPage type="client" />} />
+                    <Route path="/crm/suppliers" element={<CrmSectionPage type="supplier" />} />
+                    <Route path="/crm/kols" element={<KolsPage />} />
+                    <Route path="/crm/staff" element={<CrmSectionPage type="staff" />} />
+
+                    {/* Campaigns — cross-department: creators and selling. */}
+                    <Route path="/campaigns/kol" element={<CampaignsPage />} />
+                    <Route path="/campaigns/sales" element={<SalesCampaignsPage />} />
+                    <Route
+                      path="/campaigns/supplier"
+                      element={<ComingSoonCampaignsPage kind="supplier" />}
+                    />
+                    <Route
+                      path="/campaigns/hr"
+                      element={<ComingSoonCampaignsPage kind="hr" />}
+                    />
                     <Route path="/campaigns/:id" element={<CampaignDetailPage />} />
-                    <Route path="/kols" element={<KolsPage />} />
+
                     <Route path="/settlements" element={<SettlementsPage />} />
                     <Route path="/commerce" element={<CommercePage />} />
                     <Route path="/reports" element={<ReportsPage />} />
                     <Route path="/applications" element={<ApplicationsPage />} />
+
+                    {/* Old links keep working — the CRM and campaign screens
+                        moved, but a bookmarked URL must not dead-end. */}
+                    <Route path="/kols" element={<Navigate to="/crm/kols" replace />} />
+                    <Route path="/campaigns" element={<Navigate to="/campaigns/kol" replace />} />
                     <Route path="/settings" element={<SettingsPage />} />
                   </Route>
                 </Route>

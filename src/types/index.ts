@@ -318,21 +318,38 @@ export interface ReportSummary {
   isPositive: boolean;
 }
 
+/**
+ * The screens the sidebar can reach.
+ *
+ * One id per destination, including the CRM and campaign sub-sections — a
+ * sub-section is a real screen with its own tailored layout, not a tab
+ * inside another page.
+ */
 export type TabId =
   | "overview"
-  | "campaigns"
-  | "kols"
+  | "crm-clients"
+  | "crm-suppliers"
+  | "crm-kols"
+  | "crm-staff"
+  | "campaigns-kol"
+  | "campaigns-sales"
+  | "campaigns-supplier"
+  | "campaigns-hr"
   | "settlements"
   | "commerce"
   | "reports"
-  | "applications"
   | "settings";
 
 export interface NavItem {
   id: TabId;
   name: string;
   icon: LucideIcon;
-  badge?: number;
+  /** The route this entry opens — not always `/${id}` any more. */
+  path: string;
+  /** A count, or a short label such as "Soon". */
+  badge?: number | string;
+  /** True when the screen exists but the feature is not built yet. */
+  comingSoon?: boolean;
 }
 
 /**
@@ -689,6 +706,51 @@ export type UltimatePaDraft =
   | UltimatePaDraftBase<"overdue_reminder", UltimatePaOverduePayload>
   | UltimatePaDraftBase<"reorder_po", UltimatePaReorderPayload>
   | UltimatePaDraftBase<"boss_brief", UltimatePaBriefPayload>;
+
+
+// === Sales campaigns (cross-department selling) ===
+
+/**
+ * Where a client sits in a sales campaign.
+ *
+ * A pipeline rather than a checklist: each step is a decision the boss has
+ * to make, so the stage is the only thing that changes when it is advanced.
+ */
+export type SalesCampaignStage = "Target" | "Pitch Sent" | "Interested" | "Quoted";
+
+/**
+ * One client pulled into a sales campaign.
+ *
+ * The client's id is the CRM entity id, so pulling someone into a pool and
+ * seeing them in the CRM are the same record, not two copies.
+ */
+export interface SalesPoolEntry {
+  clientEntityId: string;
+  clientName: string;
+  stage: SalesCampaignStage;
+  addedAt: string;
+  notes?: string;
+}
+
+/**
+ * A sales campaign — a pitch at a named product, aimed at a pool of CRM
+ * clients.
+ *
+ * Distinct from a KOL `Campaign`: nothing here is about creators or
+ * content, it is about winning a customer.
+ */
+export interface SalesCampaign {
+  id: string;
+  name: string;
+  productFocus: string;
+  /** Optional link to the pitch deck the team presents. */
+  pitchDeckUrl?: string;
+  owner: string;
+  status: "Active" | "Planning" | "Completed";
+  pool: SalesPoolEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
 
 // === Messaging ===
 
