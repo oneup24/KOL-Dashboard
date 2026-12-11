@@ -7,8 +7,18 @@ import SupabaseSyncBanner from "@/components/shared/SupabaseSyncBanner";
 import SyncBanner from "@/components/shared/SyncBanner";
 import { UI_VERSION, navItems, navSections } from "@/data/dashboardMeta";
 
+/**
+ * The sidebar starts open on a desktop and closed on a phone.
+ *
+ * A drawer covering the whole screen on first load is wrong on a phone, and
+ * a sidebar that has to be opened before it can be read is wrong on a
+ * desktop. The breakpoint matches the Tailwind `md` the layout itself uses.
+ */
+const startsOpen = (): boolean =>
+  typeof window !== "undefined" ? window.innerWidth >= 768 : true;
+
 const DashboardLayout = () => {
-  const [isSidebarOpen, setSidebarOpen] = useState<boolean>(true);
+  const [isSidebarOpen, setSidebarOpen] = useState<boolean>(startsOpen);
   return (
     <div className="flex h-screen bg-slate-50 overflow-hidden font-sans">
       <Sidebar

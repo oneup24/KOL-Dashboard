@@ -43,6 +43,17 @@ const Sidebar = ({ isOpen, onClose, navItems, navSections, uiVersion }: SidebarP
     [navItems],
   );
 
+  /**
+   * A navigation click closes the drawer on a phone, and only on a phone.
+   *
+   * On a desktop the sidebar is part of the layout: collapsing it on every
+   * click meant the founder reopened it after each step, which is why the
+   * header toggle is the only way to close it there.
+   */
+  const closeOnMobile = () => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) onClose();
+  };
+
   return (
     <aside
       className={
@@ -92,7 +103,7 @@ const Sidebar = ({ isOpen, onClose, navItems, navSections, uiVersion }: SidebarP
                       <NavLink
                         key={item.id}
                         to={item.path}
-                        onClick={onClose}
+                        onClick={closeOnMobile}
                         className={({ isActive }) =>
                           "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors " +
                           (isActive
