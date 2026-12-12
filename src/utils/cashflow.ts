@@ -65,6 +65,16 @@ export const getAgeingBucket = (
   return "overdue_60_plus";
 };
 
+/**
+ * True when chasing this invoice would be wrong.
+ *
+ * A disputed invoice is in question, so the reminder is paused until the
+ * dispute is resolved — chasing a client over money that may not be owed
+ * does more harm than a late payment.
+ */
+export const isChasePaused = (record: SettlementRecord): boolean =>
+  record.dispute?.isDisputed === true;
+
 /** Display labels for the ageing buckets. */
 export const AGEING_LABELS: Record<AgeingBucket, string> = {
   current: "Current",

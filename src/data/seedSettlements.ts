@@ -6,6 +6,10 @@ import type { SettlementRecord } from "@/types";
  *
  * The KOL payouts reference real applications from `seedApplications`, and
  * the entity ids reference real rows from `seedEntities`.
+ *
+ * One client invoice is deliberately overdue AND locked, with a penalty risk
+ * attached — that is the record the founder tests Preview, Dispute and the
+ * Penalty Draft against before any live data exists.
  */
 export const seedSettlements: SettlementRecord[] = [
   {
@@ -27,6 +31,7 @@ export const seedSettlements: SettlementRecord[] = [
     lockedAt: "2026-11-11T09:00:00.000Z",
     xeroRef: "XERO-KOL-2211",
     paidAt: "2026-11-12T09:00:00.000Z",
+    paymentTerms: "Net 14 from campaign go-live — released once the content is live",
   },
   {
     id: "SET-20261105-C3D4",
@@ -45,6 +50,14 @@ export const seedSettlements: SettlementRecord[] = [
     approvedAt: "2026-11-05T11:00:00.000Z",
     approvedBy: "Boss",
     lockedAt: "2026-11-06T09:00:00.000Z",
+    paymentTerms: "Paid within 7 days of the 28th of each month",
+    documentPreview: {
+      refCode: "2026-11",
+      title: "November 2026 — Staff Payout Statement",
+      lineSummary:
+        "November base salary plus campaign support for the campaign manager role",
+      terms: "Paid within 7 days of the 28th of each month.",
+    },
   },
   {
     id: "SET-20261201-E5F6",
@@ -62,6 +75,14 @@ export const seedSettlements: SettlementRecord[] = [
     createdAt: "2026-12-01T09:00:00.000Z",
     approvedAt: "2026-12-01T15:30:00.000Z",
     approvedBy: "Boss",
+    paymentTerms: "Net 30 from delivery of the print run",
+    documentPreview: {
+      refCode: "INV-PP-2411",
+      title: "Kraft Mailer Print Run — Supplier Invoice",
+      lineSummary:
+        "500 printed kraft mailers at HK$8.50 each, delivery to the studio included",
+      terms: "Net 30 from delivery of the print run.",
+    },
   },
   {
     id: "SET-20261208-G7H8",
@@ -79,6 +100,15 @@ export const seedSettlements: SettlementRecord[] = [
     createdAt: "2026-12-08T09:00:00.000Z",
     approvedAt: "2026-12-08T16:00:00.000Z",
     approvedBy: "Boss",
+    paymentTerms: "Net 30 from invoice date",
+    documentPreview: {
+      refCode: "INV-OUT-1201",
+      title: "Q4 Brand Awareness — Campaign Fee Invoice",
+      lineSummary:
+        "12 KOL placements at HK$8,000 each, campaign management and reporting included",
+      terms: "Net 30 from invoice date.",
+      externalUrl: "https://app.xero.com/invoices/INV-OUT-1201",
+    },
   },
   {
     id: "SET-20261209-J9K0",
@@ -94,6 +124,7 @@ export const seedSettlements: SettlementRecord[] = [
     dueDate: "2026-12-20",
     status: "draft",
     createdAt: "2026-12-09T09:00:00.000Z",
+    paymentTerms: "Net 14 from the campaign end date",
   },
   {
     id: "SET-20261210-L1M2",
@@ -109,5 +140,37 @@ export const seedSettlements: SettlementRecord[] = [
     dueDate: "2026-12-28",
     status: "draft",
     createdAt: "2026-12-10T09:00:00.000Z",
+    paymentTerms: "Paid on the 28th of the following month",
+  },
+  {
+    id: "SET-20261120-N9P1",
+    category: "client_invoice",
+    direction: "in",
+    entityType: "client",
+    entityId: "ENT-CLI-002",
+    entityName: "Nimbus Beauty Group",
+    referenceId: "INV-OUT-1120",
+    description: "Holiday Gifting 2026 campaign fee — 8 KOLs",
+    amountHkd: 48000,
+    currency: "HKD",
+    dueDate: "2026-11-30",
+    status: "locked",
+    createdAt: "2026-11-20T09:00:00.000Z",
+    approvedAt: "2026-11-20T10:00:00.000Z",
+    approvedBy: "Boss",
+    lockedAt: "2026-11-21T09:00:00.000Z",
+    paymentTerms: "Net 30 from invoice date — 2% monthly late fee after day 30",
+    documentPreview: {
+      refCode: "INV-OUT-1120",
+      title: "Holiday Gifting 2026 — Campaign Fee Invoice",
+      lineSummary: "8 KOL placements at HK$6,000 each — agency fee included",
+      terms: "Net 30 from invoice date. A 2% monthly late fee applies after day 30.",
+    },
+    penaltyRisk: {
+      detected: true,
+      suggestedFeeHkd: 960,
+      summary:
+        "Payment is past its due date. At the agreed 2% monthly late fee, HK$960 is due.",
+    },
   },
 ];

@@ -170,6 +170,44 @@ export const applyStockDeduction = (
 };
 
 /**
+ * The stock an order took, put back.
+ *
+ * The exact inverse of `applyStockDeduction`: quantities for the same SKU
+ * are summed first, then added back to the warehouse the order drew from.
+ * This is what makes "Revert to Draft" honest — undoing a confirmation puts
+ * the units back rather than quietly losing them.
+ *
+ * Immutable, like every other rule here.
+ */
+export const restoreStockDeduction = (
+  products: CommerceProduct[],
+  warehouseId: string,
+  items: CommerceLineItem[],
+): CommerceProduct[] => {
+  const requiredBySku = new Map<string, number>();
+  for (const item of items) {
+    const quantity = Math.max(0, item.quantity);
+    requiredBySku.set(item.sku, (requiredBySku.get(item.sku) ?? 0) + quantity);
+  }
+
+  const now = new Date().toISOString();
+
+  return products.map((product) => {
+    const required = requiredBySku.get(product.sku);
+    if (!required) return product;
+    const current = stockIn(product, warehouseId);
+    return {
+      ...product,
+      stockByWarehouse: {
+        ...product.stockByWarehouse,
+        [warehouseId]: current + required,
+      },
+      updatedAt: now,
+    };
+  });
+};
+
+/**
  * The settlement a confirmed order turns into.
  *
  * Structurally identical to `NewSettlementInput` — declared here rather than

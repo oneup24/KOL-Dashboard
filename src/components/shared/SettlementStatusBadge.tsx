@@ -2,6 +2,7 @@ import type { SettlementStatus } from "@/types";
 
 const statusStyles: Record<SettlementStatus, string> = {
   draft: "bg-slate-100 text-slate-700 border-slate-200",
+  needs_info: "bg-orange-100 text-orange-700 border-orange-200",
   approved: "bg-blue-100 text-blue-700 border-blue-200",
   locked: "bg-amber-100 text-amber-700 border-amber-200",
   synced_to_xero: "bg-violet-100 text-violet-700 border-violet-200",
@@ -10,6 +11,7 @@ const statusStyles: Record<SettlementStatus, string> = {
 
 const statusLabels: Record<SettlementStatus, string> = {
   draft: "Draft",
+  needs_info: "Needs Info",
   approved: "Approved",
   locked: "Locked",
   synced_to_xero: "Synced to Xero",

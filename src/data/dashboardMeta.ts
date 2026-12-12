@@ -18,7 +18,7 @@ import type { NavItem, NavSection } from "@/types";
  * Shown once, small, at the foot of the sidebar, so the founder can say
  * "the spacing on UI v1 was wrong" and know exactly which build they meant.
  */
-export const UI_VERSION = { id: "UI v2", codename: "Ramp Clarity" } as const;
+export const UI_VERSION = { id: "UI v3A", codename: "Boss Control" } as const;
 
 /**
  * Every screen the sidebar reaches.

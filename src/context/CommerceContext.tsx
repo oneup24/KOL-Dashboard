@@ -19,6 +19,7 @@ import {
   buildClientInvoiceFromOrder,
   canDeductStock,
   computeOrderTotals,
+  restoreStockDeduction,
   type StockCheck,
   type Warehouse,
 } from "@/utils/commerceRules";
@@ -28,6 +29,7 @@ import type {
   CommerceOrderType,
   CommerceProduct,
   SettlementRecord,
+  SettlementStatus,
 } from "@/types";
 
 const PRODUCTS_KEY = "legionone_commerce_products_v1";
@@ -67,9 +69,29 @@ interface CommerceContextValue {
    * order is unknown or already invoiced.
    */
   issueLockedInvoiceFromOrder: (orderId: string) => SettlementRecord | null;
+  /**
+   * Puts a confirmed order back to draft, restoring the stock it took.
+   *
+   * Refused once the invoice has been pushed to Xero — at that point the
+   * money has moved and the only way back is a credit note.
+   */
+  revertOrderToDraft: (orderId: string) => { ok: true } | { ok: false; reason: string };
+  /**
+   * Raises a credit note against an order whose invoice has been pushed to
+   * Xero or paid. Returns the counter-entry, or null when it is not allowed.
+   */
+  issueCreditNoteForOrder: (orderId: string) => SettlementRecord | null;
   adjustStock: (sku: string, warehouseId: string, delta: number) => void;
   addProduct: (input: NewCommerceProductInput) => CommerceProduct;
   getOrderById: (id: string) => CommerceOrder | undefined;
+  /**
+   * The status of the settlement behind an order, or null when there is none.
+   *
+   * The order book and the ledger are two views of one thing, so the UI has
+   * to know which side of the Xero boundary an order sits on before it
+   * offers a way back.
+   */
+  getOrderSettlementStatus: (orderId: string) => SettlementStatus | null;
 }
 
 const CommerceContext = createContext<CommerceContextValue | null>(null);
@@ -118,7 +140,12 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
     isSupabaseConfigured ? [] : () => loadStored(ORDERS_KEY, seedCommerceOrders, isOrder),
   );
 
-  const { createLockedSettlement } = useSettlements();
+  const {
+    createLockedSettlement,
+    createCreditNoteFromSettlement,
+    revertSettlementDraftBeforeXero,
+    settlements,
+  } = useSettlements();
   const activeWorkspaceId = useActiveWorkspaceId();
   const repo = useMemo(
     () =>
@@ -310,6 +337,70 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
     [orders, createLockedSettlement, persistOrders],
   );
 
+  /**
+   * Puts a confirmed order back to draft and gives the stock back.
+   *
+   * The one-way rules are enforced here, not in the UI: once the invoice
+   * has been pushed to Xero the money has moved, and undoing the order
+   * would leave the ledger describing something that no longer happened.
+   */
+  const revertOrderToDraft = useCallback(
+    (orderId: string): { ok: true } | { ok: false; reason: string } => {
+      const order = orders.find((candidate) => candidate.id === orderId);
+      if (!order) return { ok: false, reason: "That order no longer exists." };
+
+      // The invoice decides whether this is still reversible.
+      const linked = order.settlementId
+        ? settlements.find((record) => record.id === order.settlementId)
+        : undefined;
+      if (linked && (linked.status === "synced_to_xero" || linked.status === "paid")) {
+        return {
+          ok: false,
+          reason: "Already synced to Xero — issue a Credit Note instead.",
+        };
+      }
+
+      // The stock comes back first: a draft order with the stock still
+      // deducted would be wrong twice over.
+      if (order.stockDeducted) {
+        const restored = restoreStockDeduction(products, order.warehouseId, order.lineItems);
+        setProducts(restored);
+        persistProducts(restored, products);
+      }
+
+      if (linked && (linked.status === "approved" || linked.status === "locked")) {
+        revertSettlementDraftBeforeXero(linked.id);
+      }
+
+      const updated: CommerceOrder = {
+        ...order,
+        orderType: "quotation",
+        status: "draft",
+        stockDeducted: false,
+        settlementId: undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      setOrders((prev) => prev.map((candidate) => (candidate.id === orderId ? updated : candidate)));
+      persistOrders([updated]);
+      return { ok: true };
+    },
+    [orders, products, settlements, persistProducts, persistOrders, revertSettlementDraftBeforeXero],
+  );
+
+  /**
+   * Raises a credit note for an order whose invoice has already been pushed
+   * to Xero or paid — the only way back once the money has moved.
+   */
+  const issueCreditNoteForOrder = useCallback(
+    (orderId: string): SettlementRecord | null => {
+      const order = orders.find((candidate) => candidate.id === orderId);
+      if (!order || !order.settlementId) return null;
+      const creditNote = createCreditNoteFromSettlement(order.settlementId);
+      return creditNote ?? null;
+    },
+    [orders, createCreditNoteFromSettlement],
+  );
+
   const adjustStock = useCallback(
     (sku: string, warehouseId: string, delta: number) => {
       const step = Number.isFinite(delta) ? Math.trunc(delta) : 0;
@@ -365,6 +456,19 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
     [orders],
   );
 
+  /**
+   * The status of the settlement behind an order, or null when there is none.
+   */
+  const getOrderSettlementStatus = useCallback(
+    (orderId: string): SettlementStatus | null => {
+      const order = orders.find((candidate) => candidate.id === orderId);
+      if (!order || !order.settlementId) return null;
+      const linked = settlements.find((record) => record.id === order.settlementId);
+      return linked ? linked.status : null;
+    },
+    [orders, settlements],
+  );
+
   const value = useMemo(
     () => ({
       products,
@@ -374,9 +478,12 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
       confirmSalesOrder,
       convertQuotationToOrder,
       issueLockedInvoiceFromOrder,
+      revertOrderToDraft,
+      issueCreditNoteForOrder,
       adjustStock,
       addProduct,
       getOrderById,
+      getOrderSettlementStatus,
     }),
     [
       products,
@@ -385,9 +492,12 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
       confirmSalesOrder,
       convertQuotationToOrder,
       issueLockedInvoiceFromOrder,
+      revertOrderToDraft,
+      issueCreditNoteForOrder,
       adjustStock,
       addProduct,
       getOrderById,
+      getOrderSettlementStatus,
     ],
   );
 

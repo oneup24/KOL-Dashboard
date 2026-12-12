@@ -455,6 +455,7 @@ export type SettlementCategory =
  */
 export type SettlementStatus =
   | "draft"
+  | "needs_info"
   | "approved"
   | "locked"
   | "synced_to_xero"
@@ -467,6 +468,71 @@ export type SettlementStatus =
  * accounting record. Xero holds the books; this holds the running
  * position of what has been agreed, locked, pushed and paid.
  */
+/**
+ * Why a settlement went back to a colleague for more detail.
+ *
+ * `needs_info` is not a stage of the money — it is a question asked while
+ * the money is still being agreed, so the record stays editable.
+ */
+export type ReviewQuestionReason =
+  | "renegotiate_price"
+  | "supporting_doc"
+  | "other";
+
+/**
+ * A question the boss sent about a settlement, and who has to answer it.
+ *
+ * `resolvedAt` is stamped when the answer comes back, so the ledger keeps
+ * a record of what was asked even after the record moves on.
+ */
+export interface SettlementReviewQuestion {
+  assignee: string;
+  reason: ReviewQuestionReason;
+  note: string;
+  askedAt: string; // ISO
+  resolvedAt?: string; // ISO
+}
+
+/**
+ * A dispute raised against an invoice.
+ *
+ * A disputed invoice is not chased: the money is in question, so the normal
+ * WhatsApp reminder would be wrong.
+ */
+export interface SettlementDispute {
+  isDisputed: boolean;
+  reason: string;
+  owner: string;
+  flaggedAt: string; // ISO
+  resolvedAt?: string; // ISO
+}
+
+/**
+ * An AI warning that the payment terms have been breached.
+ *
+ * The assistant only ever detects and suggests — the fee itself is a draft
+ * the boss has to approve, never a change to the original amount.
+ */
+export interface SettlementPenaltyRisk {
+  detected: boolean;
+  suggestedFeeHkd: number;
+  summary: string;
+}
+
+/**
+ * The document behind a settlement — the invoice, the contract or the brief.
+ *
+ * The boss reads this before approving, so it says what is being paid for
+ * and under what terms.
+ */
+export interface SettlementDocumentPreview {
+  refCode: string;
+  title: string;
+  lineSummary: string;
+  terms?: string;
+  externalUrl?: string;
+}
+
 export interface SettlementRecord {
   id: string; // e.g. "SET-20261210-A1B2"
   category: SettlementCategory;
@@ -487,6 +553,18 @@ export interface SettlementRecord {
   xeroRef?: string;
   paidAt?: string;
   notes?: string;
+  /** The question asked of a colleague, while the record is still in flight. */
+  reviewQuestion?: SettlementReviewQuestion;
+  /** A dispute raised against this invoice — chasing is paused while it stands. */
+  dispute?: SettlementDispute;
+  /** The agreed payment terms, e.g. "Net 30 from invoice date". */
+  paymentTerms?: string;
+  /** An AI-detected penalty risk against the payment terms. */
+  penaltyRisk?: SettlementPenaltyRisk;
+  /** The invoice, contract or brief behind this record. */
+  documentPreview?: SettlementDocumentPreview;
+  /** The settlement this one counter-balances — a credit note points here. */
+  creditNoteOf?: string;
 }
 
 

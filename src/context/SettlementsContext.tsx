@@ -25,8 +25,12 @@ import type {
   Campaign,
   CrmEntityType,
   Kol,
+  ReviewQuestionReason,
   SettlementCategory,
+  SettlementDispute,
   SettlementRecord,
+  SettlementReviewQuestion,
+  SettlementStatus,
 } from "@/types";
 
 const STORAGE_KEY = SETTLEMENTS_KEY;
@@ -74,11 +78,66 @@ interface SettlementsContextValue {
     input: KolSettlementInput,
   ) => SettlementRecord;
   generateMonthlyStaffPayouts: (month: string) => SettlementRecord[];
+  /**
+   * Asks a colleague a question about a draft.
+   *
+   * The record moves to `needs_info` — still editable, because the money is
+   * still being agreed. The question stays on the record, so the ledger
+   * keeps a note of what was asked even after it is answered.
+   */
+  requestSettlementReview: (
+    id: string,
+    input: { assignee: string; reason: ReviewQuestionReason; note: string },
+  ) => void;
+  /**
+   * Sends a record back to draft once the question has been answered.
+   *
+   * The question is stamped as resolved rather than deleted — the history
+   * of the conversation stays in the ledger.
+   */
+  resubmitSettlementForApproval: (id: string) => void;
+  /** Raises a dispute against an active record. Chasing pauses until it is resolved. */
+  flagDispute: (id: string, input: { reason: string; owner: string }) => void;
+  /** Closes a dispute. The dispute itself is kept as the record of what happened. */
+  resolveDispute: (id: string) => void;
+  /**
+   * Raises a DRAFT late-payment charge against an overdue invoice.
+   *
+   * The source invoice is never touched — neither its status nor its
+   * amount. The penalty is a separate record the boss has to approve.
+   */
+  draftPenaltyAdjustment: (sourceId: string) => SettlementRecord | null;
+  /**
+   * Pulls an approved or locked record back to draft before it reaches Xero.
+   *
+   * This is the one deliberate step backwards in the ledger, and it stops
+   * at the Xero boundary: a synced or paid record is final.
+   */
+  revertSettlementDraftBeforeXero: (id: string) => void;
+  /**
+   * Raises the counter-entry for a credit note against a synced or paid
+   * record. It is a draft until the boss approves and locks it.
+   */
+  createCreditNoteFromSettlement: (sourceId: string) => SettlementRecord | null;
   getById: (id: string) => SettlementRecord | undefined;
   getByReference: (referenceId: string) => SettlementRecord | undefined;
 }
 
 const SettlementsContext = createContext<SettlementsContextValue | null>(null);
+
+/**
+ * The statuses that can still carry a dispute.
+ *
+ * A paid record is closed — the money has changed hands and nothing about
+ * it is still in question.
+ */
+const DISPUTEABLE_STATUSES: SettlementStatus[] = [
+  "draft",
+  "needs_info",
+  "approved",
+  "locked",
+  "synced_to_xero",
+];
 
 /** Settlement id — "SET-20261210-A1B2". */
 const generateSettlementId = (): string => {
@@ -358,6 +417,259 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
     [persistSettlement],
   );
 
+  /**
+   * Asks a colleague a question about a draft.
+   *
+   * The record moves to `needs_info`, which stays editable — the money is
+   * still being agreed, so nothing is frozen. The question is kept on the
+   * record, so the ledger still shows what was asked after it is answered.
+   */
+  const requestSettlementReview = useCallback(
+    (
+      id: string,
+      input: { assignee: string; reason: ReviewQuestionReason; note: string },
+    ) => {
+      const now = new Date().toISOString();
+      const question: SettlementReviewQuestion = {
+        assignee: input.assignee.trim(),
+        reason: input.reason,
+        note: input.note.trim(),
+        askedAt: now,
+      };
+      setSettlements((prev) =>
+        prev.map((s) =>
+          s.id === id && s.status === "draft"
+            ? { ...s, status: "needs_info", reviewQuestion: question }
+            : s,
+        ),
+      );
+      persistSettlement(id, (s) =>
+        s.status === "draft"
+          ? { ...s, status: "needs_info", reviewQuestion: question }
+          : s,
+      );
+    },
+    [persistSettlement],
+  );
+
+  /**
+   * Sends a record back to draft once the question has been answered.
+   *
+   * The question is stamped as resolved rather than deleted — the history
+   * of what was asked stays in the ledger.
+   */
+  const resubmitSettlementForApproval = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      setSettlements((prev) =>
+        prev.map((s) => {
+          if (s.id !== id || s.status !== "needs_info") return s;
+          const next: SettlementRecord = { ...s, status: "draft" };
+          if (s.reviewQuestion) {
+            next.reviewQuestion = { ...s.reviewQuestion, resolvedAt: now };
+          }
+          return next;
+        }),
+      );
+      persistSettlement(id, (s) => {
+        if (s.status !== "needs_info") return s;
+        const next: SettlementRecord = { ...s, status: "draft" };
+        if (s.reviewQuestion) {
+          next.reviewQuestion = { ...s.reviewQuestion, resolvedAt: now };
+        }
+        return next;
+      });
+    },
+    [persistSettlement],
+  );
+
+  /**
+   * Raises a dispute against an active record.
+   *
+   * A disputed invoice is in question, so the reminder is paused until the
+   * dispute is resolved — chasing a client over money that may not be owed
+   * does more harm than a late payment.
+   */
+  const flagDispute = useCallback(
+    (id: string, input: { reason: string; owner: string }) => {
+      const now = new Date().toISOString();
+      const dispute: SettlementDispute = {
+        isDisputed: true,
+        reason: input.reason.trim(),
+        owner: input.owner.trim(),
+        flaggedAt: now,
+      };
+      setSettlements((prev) =>
+        prev.map((s) =>
+          s.id === id && DISPUTEABLE_STATUSES.includes(s.status)
+            ? { ...s, dispute }
+            : s,
+        ),
+      );
+      persistSettlement(id, (s) =>
+        DISPUTEABLE_STATUSES.includes(s.status) ? { ...s, dispute } : s,
+      );
+    },
+    [persistSettlement],
+  );
+
+  /**
+   * Closes a dispute.
+   *
+   * The dispute object is kept — its reason, its owner and when it was
+   * raised — so the ledger keeps the history of the argument.
+   */
+  const resolveDispute = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      setSettlements((prev) =>
+        prev.map((s) => {
+          if (s.id !== id || !s.dispute || !s.dispute.isDisputed) return s;
+          return {
+            ...s,
+            dispute: { ...s.dispute, isDisputed: false, resolvedAt: now },
+          };
+        }),
+      );
+      persistSettlement(id, (s) => {
+        if (!s.dispute || !s.dispute.isDisputed) return s;
+        return {
+          ...s,
+          dispute: { ...s.dispute, isDisputed: false, resolvedAt: now },
+        };
+      });
+    },
+    [persistSettlement],
+  );
+
+  /**
+   * Raises a DRAFT late-payment charge against an overdue invoice.
+   *
+   * The source invoice is never touched — neither its status nor its
+   * amount. The penalty is a separate record that the boss has to approve,
+   * so a late fee never changes a number the client has already seen.
+   */
+  const draftPenaltyAdjustment = useCallback(
+    (sourceId: string): SettlementRecord | null => {
+      const source = settlements.find((s) => s.id === sourceId);
+      const risk = source?.penaltyRisk;
+      if (!source || !risk || !risk.detected || risk.suggestedFeeHkd <= 0) {
+        return null;
+      }
+
+      const now = new Date().toISOString();
+      const created: SettlementRecord = {
+        id: generateSettlementId(),
+        category: source.category,
+        direction: source.direction,
+        entityType: source.entityType,
+        entityId: source.entityId,
+        entityName: source.entityName,
+        amountHkd: risk.suggestedFeeHkd,
+        currency: "HKD",
+        dueDate: source.dueDate,
+        status: "draft",
+        referenceId: source.id,
+        description: `Late payment penalty — ${source.description}`,
+        notes: `Drafted by Ultimate PA from the payment-term penalty risk on ${source.id}. ${risk.summary}`,
+        createdAt: now,
+      };
+      setSettlements((prev) => [created, ...prev]);
+      if (repo) {
+        void repo.saveSettlement(created).catch((err: unknown) => {
+          reportSyncIssue(
+            "settlements",
+            err instanceof Error ? err.message : "Could not save the settlement.",
+          );
+        });
+      }
+      return created;
+    },
+    [repo, settlements],
+  );
+
+  /**
+   * Pulls an approved or locked record back to draft before it reaches Xero.
+   *
+   * This is the one deliberate step backwards in the ledger, and it stops
+   * at the Xero boundary: once a record is synced or paid it is final, and
+   * this action leaves those records completely untouched.
+   */
+  const revertSettlementDraftBeforeXero = useCallback(
+    (id: string) => {
+      setSettlements((prev) =>
+        prev.map((s) =>
+          s.id === id && (s.status === "approved" || s.status === "locked")
+            ? {
+                ...s,
+                status: "draft",
+                approvedAt: undefined,
+                approvedBy: undefined,
+                lockedAt: undefined,
+              }
+            : s,
+        ),
+      );
+      persistSettlement(id, (s) =>
+        s.status === "approved" || s.status === "locked"
+          ? {
+              ...s,
+              status: "draft",
+              approvedAt: undefined,
+              approvedBy: undefined,
+              lockedAt: undefined,
+            }
+          : s,
+      );
+    },
+    [persistSettlement],
+  );
+
+  /**
+   * Raises the counter-entry for a credit note against a synced or paid
+   * record. The direction is flipped so the ledger nets out, and it stays
+   * a draft until the boss approves and locks it.
+   */
+  const createCreditNoteFromSettlement = useCallback(
+    (sourceId: string): SettlementRecord | null => {
+      const source = settlements.find((s) => s.id === sourceId);
+      if (!source) return null;
+      if (source.status !== "synced_to_xero" && source.status !== "paid") {
+        return null;
+      }
+
+      const now = new Date().toISOString();
+      const created: SettlementRecord = {
+        id: generateSettlementId(),
+        category: source.category,
+        direction: source.direction === "in" ? "out" : "in",
+        entityType: source.entityType,
+        entityId: source.entityId,
+        entityName: source.entityName,
+        amountHkd: source.amountHkd,
+        currency: "HKD",
+        dueDate: source.dueDate,
+        status: "draft",
+        creditNoteOf: source.id,
+        referenceId: source.id,
+        description: `Credit Note for ${source.id}`,
+        notes: `Counter-entry for ${source.id}. Approve and lock to post.`,
+        createdAt: now,
+      };
+      setSettlements((prev) => [created, ...prev]);
+      if (repo) {
+        void repo.saveSettlement(created).catch((err: unknown) => {
+          reportSyncIssue(
+            "settlements",
+            err instanceof Error ? err.message : "Could not save the settlement.",
+          );
+        });
+      }
+      return created;
+    },
+    [repo, settlements],
+  );
+
   const getById = useCallback(
     (id: string): SettlementRecord | undefined =>
       settlements.find((s) => s.id === id),
@@ -490,6 +802,13 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
       markPaid,
       createKolSettlementFromApplication,
       generateMonthlyStaffPayouts,
+      requestSettlementReview,
+      resubmitSettlementForApproval,
+      flagDispute,
+      resolveDispute,
+      draftPenaltyAdjustment,
+      revertSettlementDraftBeforeXero,
+      createCreditNoteFromSettlement,
       getById,
       getByReference,
     }),
@@ -504,6 +823,13 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
       markPaid,
       createKolSettlementFromApplication,
       generateMonthlyStaffPayouts,
+      requestSettlementReview,
+      resubmitSettlementForApproval,
+      flagDispute,
+      resolveDispute,
+      draftPenaltyAdjustment,
+      revertSettlementDraftBeforeXero,
+      createCreditNoteFromSettlement,
       getById,
       getByReference,
     ],

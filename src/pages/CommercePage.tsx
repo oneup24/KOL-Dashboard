@@ -3,14 +3,19 @@ import {
   AlertTriangle,
   Boxes,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
+  Eye,
   Minus,
   Package,
   Plus,
   Receipt,
+  RotateCcw,
 } from "lucide-react";
 import CommerceStatusBadge, { StockBadge } from "@/components/commerce/CommerceStatusBadge";
+import ConfirmConsequenceDialog from "@/components/commerce/ConfirmConsequenceDialog";
 import NewQuotationDialog from "@/components/commerce/NewQuotationDialog";
+import OrderPreviewModal from "@/components/commerce/OrderPreviewModal";
 import EmptyState from "@/components/shared/EmptyState";
 import PageHeader from "@/components/shared/PageHeader";
 import SectionCard from "@/components/shared/SectionCard";
@@ -65,7 +70,11 @@ const CommercePage = () => {
     warehouses,
     confirmSalesOrder,
     issueLockedInvoiceFromOrder,
+    revertOrderToDraft,
+    issueCreditNoteForOrder,
     adjustStock,
+    getOrderById,
+    getOrderSettlementStatus,
   } = useCommerce();
 
   const [tab, setTab] = useState<Tab>("orders");
@@ -74,6 +83,12 @@ const CommercePage = () => {
   const [dialogOpen, setDialogOpen] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    orderId: string;
+    action: "confirm_sales_order" | "issue_locked_invoice";
+  } | null>(null);
   const [restockWarehouse, setRestockWarehouse] = useState<string>(warehouses[0]?.id ?? "");
 
   const openQuotations = useMemo(
@@ -145,6 +160,20 @@ const CommercePage = () => {
     [openQuotations.length, confirmedOrders.length, orders.length, lowStock.length, invoicedOrders.length, invoicedValue],
   );
 
+  const previewOrder = previewOrderId ? getOrderById(previewOrderId) : undefined;
+  const pendingOrder = pendingAction ? getOrderById(pendingAction.orderId) : undefined;
+
+  /**
+   * True once the order's invoice has crossed the Xero boundary.
+   *
+   * Past that line the order can no longer be reverted — the money has
+   * moved — so the only way back is a credit note.
+   */
+  const isAtXeroBoundary = (orderId: string): boolean => {
+    const status = getOrderSettlementStatus(orderId);
+    return status === "synced_to_xero" || status === "paid";
+  };
+
   const visibleOrders = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return orders
@@ -160,42 +189,68 @@ const CommercePage = () => {
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   }, [orders, statusFilter, search]);
 
-  const confirmOrder = (orderId: string) => {
+  /** Runs a confirmed action — the consequence dialog has been accepted. */
+  const runConfirmedAction = (orderId: string, action: "confirm_sales_order" | "issue_locked_invoice") => {
     setError(null);
     setNotice(null);
-    const result = confirmSalesOrder(orderId);
-    if (!result.ok) {
-      const detail = result.shortages
-        .map(
-          (shortage) =>
-            shortage.sku +
-            " needs " +
-            String(shortage.required) +
-            ", " +
-            String(shortage.available) +
-            " available",
-        )
-        .join("; ");
-      setError(
-        detail
-          ? "Not enough stock to confirm this order — " + detail + "."
-          : "This order cannot be confirmed.",
-      );
+    if (action === "confirm_sales_order") {
+      const result = confirmSalesOrder(orderId);
+      if (!result.ok) {
+        const detail = result.shortages
+          .map(
+            (shortage) =>
+              shortage.sku +
+              " needs " +
+              String(shortage.required) +
+              ", " +
+              String(shortage.available) +
+              " available",
+          )
+          .join("; ");
+        setError(
+          detail
+            ? "Not enough stock to confirm this order — " + detail + "."
+            : "This order cannot be confirmed.",
+        );
+        return;
+      }
+      setNotice("Sales order confirmed and stock deducted.");
       return;
     }
-    setNotice("Sales order confirmed and stock deducted.");
-  };
 
-  const issueInvoice = (orderId: string) => {
-    setError(null);
-    setNotice(null);
     const settlement = issueLockedInvoiceFromOrder(orderId);
     if (!settlement) {
       setError("This order already has an invoice.");
       return;
     }
+    setNotice("Invoice " + settlement.id + " raised, approved and locked in Settlements.");
+  };
+
+  /** Puts a confirmed order back to draft and gives the stock back. */
+  const revertOrder = (orderId: string) => {
+    setError(null);
+    setNotice(null);
+    const result = revertOrderToDraft(orderId);
+    if (!result.ok) {
+      setError(result.reason);
+      return;
+    }
+    setNotice("Order reverted to draft and the stock was restored.");
+  };
+
+  /** Raises a credit note for an order whose invoice has been pushed to Xero. */
+  const raiseCreditNote = (orderId: string) => {
+    setError(null);
+    setNotice(null);
+    const creditNote = issueCreditNoteForOrder(orderId);
+    if (!creditNote) {
+      setError("This order's invoice has not been synced to Xero, so it can be reverted instead.");
+      return;
+    }
     setNotice(
-      "Invoice " + settlement.id + " raised, approved and locked in Settlements.",
+      "Credit note " +
+        creditNote.id +
+        " drafted for approval. The original invoice was not changed.",
     );
   };
 
@@ -336,7 +391,36 @@ const CommercePage = () => {
                         {warehouseName(order.warehouseId)}
                       </td>
                       <td className="px-4 py-3 text-right text-slate-700 tabular-nums">
-                        {String(orderUnits(order))}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedOrderId((prev) =>
+                              prev === order.id ? null : order.id,
+                            )
+                          }
+                          aria-expanded={expandedOrderId === order.id}
+                          className="inline-flex items-center gap-1 hover:text-[#0066cc]"
+                        >
+                          {String(order.lineItems.length)} SKU
+                          {order.lineItems.length === 1 ? "" : "s"} ·{" "}
+                          {String(orderUnits(order))} pcs
+                          <ChevronDown
+                            size={13}
+                            className={
+                              "transition-transform " +
+                              (expandedOrderId === order.id ? "rotate-180" : "")
+                            }
+                          />
+                        </button>
+                        {expandedOrderId === order.id ? (
+                          <ul className="mt-1 space-y-0.5 text-xs text-slate-500">
+                            {order.lineItems.map((line) => (
+                              <li key={line.sku}>
+                                {line.sku} × {line.quantity}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3 text-right font-medium text-slate-900 tabular-nums">
                         {formatHkd(order.totalHkd)}
@@ -348,29 +432,73 @@ const CommercePage = () => {
                         <CommerceStatusBadge status={order.status} />
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {order.status === "invoiced" ? (
-                          <span className="text-xs text-slate-500">
-                            {order.settlementId ?? "Invoiced"}
-                          </span>
-                        ) : order.stockDeducted ? (
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <button
                             type="button"
-                            onClick={() => issueInvoice(order.id)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white text-xs font-medium rounded-lg hover:bg-slate-800"
+                            onClick={() => setPreviewOrderId(order.id)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-200 text-slate-700 text-xs font-medium rounded-lg hover:border-slate-400"
                           >
-                            <Receipt size={14} />
-                            Issue Locked Invoice
+                            <Eye size={14} />
+                            Preview
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => confirmOrder(order.id)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 text-slate-700 text-xs font-medium rounded-lg hover:border-slate-400"
-                          >
-                            <CheckCircle2 size={14} />
-                            Confirm SO (Deduct Stock)
-                          </button>
-                        )}
+                          {isAtXeroBoundary(order.id) ? (
+                            <button
+                              type="button"
+                              onClick={() => raiseCreditNote(order.id)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-200 text-slate-700 text-xs font-medium rounded-lg hover:border-slate-400"
+                            >
+                              <RotateCcw size={14} />
+                              Credit Note
+                            </button>
+                          ) : order.status === "invoiced" ? (
+                            <button
+                              type="button"
+                              onClick={() => revertOrder(order.id)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-200 text-slate-700 text-xs font-medium rounded-lg hover:border-slate-400"
+                            >
+                              <RotateCcw size={14} />
+                              Revert to Draft
+                            </button>
+                          ) : order.stockDeducted ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPendingAction({
+                                    orderId: order.id,
+                                    action: "issue_locked_invoice",
+                                  })
+                                }
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#0066cc] text-white text-xs font-medium rounded-lg hover:bg-[#0052a3]"
+                              >
+                                <Receipt size={14} />
+                                Issue Locked Invoice
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => revertOrder(order.id)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-200 text-slate-700 text-xs font-medium rounded-lg hover:border-slate-400"
+                              >
+                                <RotateCcw size={14} />
+                                Revert to Draft
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingAction({
+                                  orderId: order.id,
+                                  action: "confirm_sales_order",
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#0066cc] text-white text-xs font-medium rounded-lg hover:bg-[#0052a3]"
+                            >
+                              <CheckCircle2 size={14} />
+                              Confirm SO (Deduct Stock)
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -507,6 +635,25 @@ const CommercePage = () => {
       )}
 
       {dialogOpen ? <NewQuotationDialog onClose={() => setDialogOpen(false)} /> : null}
+
+      {previewOrder ? (
+        <OrderPreviewModal
+          order={previewOrder}
+          onClose={() => setPreviewOrderId(null)}
+        />
+      ) : null}
+
+      {pendingAction && pendingOrder ? (
+        <ConfirmConsequenceDialog
+          order={pendingOrder}
+          action={pendingAction.action}
+          onConfirm={() => {
+            runConfirmedAction(pendingAction.orderId, pendingAction.action);
+            setPendingAction(null);
+          }}
+          onClose={() => setPendingAction(null)}
+        />
+      ) : null}
     </div>
   );
 };
