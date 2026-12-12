@@ -117,6 +117,43 @@ export interface PayoutDetails {
 }
 
 /**
+ * The itemised breakdown behind a staff payout.
+ *
+ * Every figure here is a MANUAL operational value entered by the founder or
+ * the CPA. Nothing here is computed from a statutory rule — there is no
+ * contribution cap, no continuous-contract day count and no average-daily-wage
+ * formula anywhere in this app. The statutory position is verified outside
+ * LegionOne, in Xero and by the CPA.
+ */
+export interface StaffPayoutBreakdown {
+  baseSalaryHkd: number;
+  commissionHkd?: number;
+  travelAllowanceHkd?: number;
+  pettyCashHkd?: number;
+  /** Employer's MPF contribution as recorded by the boss or the CPA. */
+  mpfEmployerHkd?: number;
+  /** Employee's MPF deduction as recorded by the boss or the CPA. */
+  mpfEmployeeHkd?: number;
+}
+
+/**
+ * The people profile behind a staff record.
+ *
+ * Role, tenure and benefits, kept as plain operational notes so a small HK
+ * business can run its own people admin without a payroll engine.
+ */
+export interface StaffProfileDetails {
+  roleTitle?: string;
+  hireDate?: string; // ISO date e.g. "2024-06-01"
+  jobDescription?: string;
+  insurancePlan?: string; // e.g. "Group Life + Work Injury · AIA #GL-8821"
+  medicalPlan?: string; // e.g. "Outpatient + Dental Tier A"
+  appraisalSummary?: string;
+  /** Reference-only note. Never shown unless the reader opens it. */
+  aiRoleNote?: string;
+}
+
+/**
  * The unified CRM entity type. `kol` is projected from the existing
  * `Kol` records (read-only); the other three are stored entities.
  */
@@ -137,6 +174,15 @@ export interface CrmEntity {
   tags: string[];
   notes?: string;
   payoutDetails?: PayoutDetails;
+  /**
+   * The itemised operational breakdown behind a staff payout.
+   *
+   * Manual figures entered by the founder or the CPA — never computed from a
+   * statutory rule. See `StaffPayoutBreakdown`.
+   */
+  staffPayoutBreakdown?: StaffPayoutBreakdown;
+  /** The people profile behind a staff record — role, tenure and benefits. */
+  staffProfile?: StaffProfileDetails;
   createdAt: string; // ISO
   updatedAt: string; // ISO
 }
@@ -261,7 +307,6 @@ export interface Campaign {
   customQuestions: CampaignQuestion[];
   updatedAt: string; // ISO — last write, used by the sheet sync
 }
-
 
 /**
  * The sanitised, public view of a campaign — everything a KOL is allowed
@@ -565,8 +610,12 @@ export interface SettlementRecord {
   documentPreview?: SettlementDocumentPreview;
   /** The settlement this one counter-balances — a credit note points here. */
   creditNoteOf?: string;
+  /**
+   * The itemised breakdown behind a staff payout, copied onto the settlement
+   * when it is raised so the boss can see every line before approving it.
+   */
+  itemisedBreakdown?: StaffPayoutBreakdown;
 }
-
 
 // === Multi-tenant workspaces (Milestone 2) ===
 
@@ -585,7 +634,6 @@ export interface WorkspaceSummary {
   slug: string;
   role: WorkspaceRole;
 }
-
 
 // === Xero one-way sync (Milestone 3) ===
 
@@ -632,7 +680,6 @@ export interface XeroPushResult {
   /** A short reason when ok is false. Never contains a token. */
   error?: string;
 }
-
 
 // === Commerce pillar (Milestone 4) ===
 
@@ -785,7 +832,6 @@ export type UltimatePaDraft =
   | UltimatePaDraftBase<"reorder_po", UltimatePaReorderPayload>
   | UltimatePaDraftBase<"boss_brief", UltimatePaBriefPayload>;
 
-
 // === Sales campaigns (cross-department selling) ===
 
 /**
@@ -826,6 +872,7 @@ export interface SalesCampaign {
   owner: string;
   status: "Active" | "Planning" | "Completed";
   pool: SalesPoolEntry[];
+
   createdAt: string;
   updatedAt: string;
 }
@@ -859,4 +906,37 @@ export interface MessageLogEntry {
   renderedBody: string;
   sentAt: string; // ISO
   sentBy: string;
+}
+
+// === Executive growth timeline (Milestone 5d) ===
+
+/**
+ * Which pair of series the executive growth timeline compares.
+ */
+export type GrowthTimelineMode = "revenue_vs_marketing" | "net_vs_outflow";
+
+/**
+ * One month on the executive growth timeline.
+ *
+ * A month the ledger holds no records for is filled with a deterministic
+ * baseline, clearly flagged, so the chart always shows a trend rather than a
+ * flat empty line. The baseline is a fixed ramp — never random.
+ */
+export interface BusinessGrowthMonth {
+  /** "YYYY-MM" */
+  month: string;
+  /** "Dec 2026" */
+  label: string;
+  revenueInHkd: number;
+  marketingSpendHkd: number;
+  netCashflowHkd: number;
+  totalOutflowHkd: number;
+  /** Commerce orders raised in the month — the sales pipeline in flight. */
+  commerceOrdersCount: number;
+  /** Month-on-month change in revenue in. 0 when there is no prior month. */
+  momGrowthPct: number;
+  kolCampaignsRunning: number;
+  salesCampaignsRunning: number;
+  /** True when the month is a deterministic baseline rather than live data. */
+  isBaseline: boolean;
 }

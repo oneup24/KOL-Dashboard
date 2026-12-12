@@ -12,6 +12,7 @@ import {
 import SettlementStatusBadge from "@/components/shared/SettlementStatusBadge";
 import { useSettlements } from "@/context/SettlementsContext";
 import { formatDay, formatHkd } from "@/utils/format";
+import { grossPayoutFromBreakdown, netPayoutFromBreakdown } from "@/utils/staffPayouts";
 import type { SettlementRecord } from "@/types";
 
 interface DocumentPreviewDrawerProps {
@@ -145,6 +146,60 @@ const DocumentPreviewDrawer = ({ settlement, onClose }: DocumentPreviewDrawerPro
                 Payment terms
               </p>
               <p className="text-sm text-slate-800 mt-1">{settlement.paymentTerms}</p>
+            </div>
+          ) : null}
+
+          {/*
+            A staff payout carries its own line items, so the boss can see
+            every part of the number before approving it rather than one
+            lump sum. The figures are manual operational records — nothing
+            here is a statutory calculation.
+          */}
+          {settlement.itemisedBreakdown ? (
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+                Itemised breakdown
+              </p>
+              <div className="mt-1 rounded-lg border border-slate-200/80 px-3 py-2">
+                <div className="divide-y divide-slate-100">
+                  {(
+                    [
+                      ["Base Salary", settlement.itemisedBreakdown.baseSalaryHkd],
+                      ["Commission", settlement.itemisedBreakdown.commissionHkd ?? 0],
+                      [
+                        "Travel Allowance",
+                        settlement.itemisedBreakdown.travelAllowanceHkd ?? 0,
+                      ],
+                      ["Petty Cash", settlement.itemisedBreakdown.pettyCashHkd ?? 0],
+                    ] as [string, number][]
+                  ).map(([label, value]) => (
+                    <div key={label} className="flex items-baseline justify-between gap-3 py-1">
+                      <span className="text-xs text-slate-600">{label}</span>
+                      <span className="text-xs font-medium text-slate-800 tabular-nums">
+                        {formatHkd(value)}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="flex items-baseline justify-between gap-3 py-1.5">
+                    <span className="text-xs font-semibold text-slate-900">Gross</span>
+                    <span className="text-xs font-semibold text-slate-900 tabular-nums">
+                      {formatHkd(grossPayoutFromBreakdown(settlement.itemisedBreakdown))}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3 py-1">
+                    <span className="text-xs text-slate-600">Employee MPF record</span>
+                    <span className="text-xs font-medium text-slate-800 tabular-nums">
+                      −{formatHkd(settlement.itemisedBreakdown.mpfEmployeeHkd ?? 0)}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3 pt-1.5 mt-0.5 border-t border-slate-200">
+                    <span className="text-xs font-semibold text-slate-900">Net payable</span>
+                    <span className="text-sm font-bold text-slate-900 tabular-nums">
+                      {formatHkd(netPayoutFromBreakdown(settlement.itemisedBreakdown))}
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
           ) : null}
 

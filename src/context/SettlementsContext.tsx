@@ -20,6 +20,7 @@ import {
   payoutDueDate,
   type EditableSettlementFields,
 } from "@/utils/settlementRules";
+import { breakdownSummary, netPayoutFromBreakdown } from "@/utils/staffPayouts";
 import type {
   Application,
   Campaign,
@@ -738,9 +739,16 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
   );
 
   /**
-   * Raises one payout draft per active staff member with a monthly base
-   * amount. Deduplicated by entity + month, so running it twice for the
-   * same month never doubles a payout.
+   * Raises one payout draft per active staff member.
+   *
+   * When a staff record carries an itemised breakdown, the payout is built
+   * from it: gross pay less the employee contribution the boss or the CPA
+   * recorded, with the breakdown copied onto the settlement so the boss can
+   * see every line before approving it. Without a breakdown it falls back to
+   * the simple monthly amount.
+   *
+   * Deduplicated by entity + month, so running it twice for the same month
+   * never doubles a payout.
    */
   const generateMonthlyStaffPayouts = useCallback(
     (month: string): SettlementRecord[] => {
@@ -749,12 +757,22 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
       const created: SettlementRecord[] = [];
 
       for (const person of staff) {
-        const amount = person.payoutDetails?.monthlyBaseAmount ?? 0;
+        const breakdown = person.staffPayoutBreakdown;
+        /*
+         * The breakdown wins when it exists. Every figure inside it is a
+         * manual operational value the founder or the CPA entered — nothing
+         * here is derived from a statutory rule, and this app does not
+         * calculate MPF, contribution caps or continuous-contract entitlements.
+         */
+        const amount = breakdown
+          ? netPayoutFromBreakdown(breakdown)
+          : (person.payoutDetails?.monthlyBaseAmount ?? 0);
         if (amount <= 0) continue;
         const already = settlements.some(
           (s) => s.entityId === person.id && s.referenceId === month,
         );
         if (already) continue;
+        const summary = breakdown ? breakdownSummary(breakdown) : "";
         created.push({
           id: generateSettlementId(),
           category: "staff_payout",
@@ -763,12 +781,25 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
           entityId: person.id,
           entityName: person.name,
           referenceId: month,
-          description: `${month} monthly payout`,
+          description: breakdown
+            ? `${month} monthly payout — ${summary}`
+            : `${month} monthly payout`,
           amountHkd: amount,
           currency: "HKD",
           dueDate: payoutDueDate(month, person.payoutDetails?.payoutDayOfMonth),
           status: "draft",
           createdAt: now,
+          itemisedBreakdown: breakdown,
+          documentPreview: breakdown
+            ? {
+                refCode: month,
+                title: `${month} — ${person.name} payout statement`,
+                lineSummary: summary,
+                terms: person.payoutDetails
+                  ? `Paid on day ${person.payoutDetails.payoutDayOfMonth ?? 28} of the following month.`
+                  : undefined,
+              }
+            : undefined,
         });
       }
 

@@ -1,7 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Calendar } from "lucide-react";
 import ExportMenu from "@/components/shared/ExportMenu";
 import PageHeader from "@/components/shared/PageHeader";
+import BusinessGrowthTimeline from "@/components/reports/BusinessGrowthTimeline";
 import ReportCampaignTable from "@/components/reports/ReportCampaignTable";
 import ReportChannelChart from "@/components/reports/ReportChannelChart";
 import ReportSummaryCards from "@/components/reports/ReportSummaryCards";
@@ -11,11 +12,15 @@ import { useKol } from "@/context/KolContext";
 import { useSheets } from "@/context/SheetsContext";
 import type { ExportRow } from "@/utils/export";
 
+/** The two reports the boss reads. */
+type ReportTab = "growth" | "roi";
+
 const ReportsPage = () => {
   const { campaigns } = useCampaigns();
   const { applications } = useApplications();
   const { kols } = useKol();
   const { pushAll } = useSheets();
+  const [tab, setTab] = useState<ReportTab>("growth");
 
   // Campaign performance for the boss report — joined with the live
   // application counts rather than the seed constants.
@@ -37,8 +42,8 @@ const ReportsPage = () => {
       Manager: c.manager,
       Product: c.productName,
       "Target KOLs": c.targetKolCount,
-      "Applications": kolCount.get(c.id) ?? 0,
-      "Delivered": doneCount.get(c.id) ?? 0,
+      Applications: kolCount.get(c.id) ?? 0,
+      Delivered: doneCount.get(c.id) ?? 0,
       "Fee model": c.feeModel,
       "Fee per KOL": c.feePerKol,
       "Commission %": c.commissionPct,
@@ -48,7 +53,7 @@ const ReportsPage = () => {
       "Post start": c.postStartDate,
       "Post end": c.postEndDate,
       "Mandatory tags": c.mandatoryTags.join(" "),
-      "Disclosure": c.disclosureText,
+      Disclosure: c.disclosureText,
       "Public link": `/c/${c.slug}`,
     }));
   }, [campaigns, applications]);
@@ -108,9 +113,43 @@ const ReportsPage = () => {
           </>
         }
       />
-      <ReportSummaryCards />
-      <ReportChannelChart />
-      <ReportCampaignTable />
+
+      <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-1 w-full sm:w-fit">
+        <button
+          type="button"
+          onClick={() => setTab("growth")}
+          className={
+            "flex-1 sm:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors " +
+            (tab === "growth"
+              ? "bg-white text-slate-900 shadow-sm"
+              : "text-slate-600 hover:text-slate-900")
+          }
+        >
+          Growth Timeline
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("roi")}
+          className={
+            "flex-1 sm:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors " +
+            (tab === "roi"
+              ? "bg-white text-slate-900 shadow-sm"
+              : "text-slate-600 hover:text-slate-900")
+          }
+        >
+          Marketing &amp; KOL ROI
+        </button>
+      </div>
+
+      {tab === "growth" ? (
+        <BusinessGrowthTimeline />
+      ) : (
+        <>
+          <ReportSummaryCards />
+          <ReportChannelChart />
+          <ReportCampaignTable />
+        </>
+      )}
     </div>
   );
 };

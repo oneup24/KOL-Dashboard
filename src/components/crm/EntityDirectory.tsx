@@ -1,14 +1,27 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Building2, Package, Pencil, Plus, Search, Trash2, UserCog } from "lucide-react";
+import {
+  Building2,
+  HeartPulse,
+  Package,
+  Pencil,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash2,
+  UserCog,
+} from "lucide-react";
 import EmptyState from "@/components/shared/EmptyState";
 import SectionCard from "@/components/shared/SectionCard";
 import { useCrmEntities, type StoredEntityType } from "@/context/CrmEntitiesContext";
 import { useSalesCampaigns } from "@/context/SalesCampaignsContext";
 import { useSettlements } from "@/context/SettlementsContext";
 import { formatHkd } from "@/utils/format";
+import { netPayoutFromBreakdown, tenureFromHireDate } from "@/utils/staffPayouts";
 import type { CrmEntity, SettlementRecord } from "@/types";
 import EntityDialog from "@/components/crm/EntityDialog";
+import PayslipPrintModal from "@/components/crm/PayslipPrintModal";
+import StaffProfileDrawer from "@/components/crm/StaffProfileDrawer";
 
 interface EntityDirectoryProps {
   type: StoredEntityType;
@@ -64,6 +77,14 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<CrmEntity | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [profileEntity, setProfileEntity] = useState<CrmEntity | null>(null);
+  const [payslipEntity, setPayslipEntity] = useState<CrmEntity | null>(null);
+
+  /** The current pay period, e.g. "2026-12". */
+  const currentMonth = useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  }, []);
 
   const meta = TYPE_META[type];
 
@@ -113,6 +134,19 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
   };
 
   const openLabel = type === "client" ? "Open AR" : "Open AP";
+
+  /** One line of the itemised breakdown, or nothing when it does not apply. */
+  const breakdownChip = (label: string, value?: number) => {
+    if (!value) return null;
+    return (
+      <span
+        key={label}
+        className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-slate-100 text-slate-600"
+      >
+        {label} {formatHkd(value)}
+      </span>
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -178,6 +212,12 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
           <div className="divide-y divide-slate-100">
             {rows.map((entity) => {
               const open = openFor.get(entity.id) ?? 0;
+              const breakdown = entity.staffPayoutBreakdown;
+              // The itemised breakdown is the real payout; the simple monthly
+              // amount is only the fallback for a record without one.
+              const monthlyPayout = breakdown
+                ? netPayoutFromBreakdown(breakdown)
+                : (entity.payoutDetails?.monthlyBaseAmount ?? 0);
               return (
                 <div
                   key={entity.id}
@@ -213,6 +253,37 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
                         ))}
                       </div>
                     ) : null}
+
+                    {type === "staff" && breakdown ? (
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {breakdownChip("Base", breakdown.baseSalaryHkd)}
+                        {breakdownChip("Travel", breakdown.travelAllowanceHkd)}
+                        {breakdownChip("Petty Cash", breakdown.pettyCashHkd)}
+                        {breakdownChip("MPF", breakdown.mpfEmployeeHkd)}
+                      </div>
+                    ) : null}
+
+                    {type === "staff" && entity.staffProfile ? (
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {entity.staffProfile.hireDate ? (
+                          <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-slate-100 text-slate-600">
+                            {tenureFromHireDate(entity.staffProfile.hireDate)}
+                          </span>
+                        ) : null}
+                        {entity.staffProfile.insurancePlan ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <ShieldCheck size={10} />
+                            Insured
+                          </span>
+                        ) : null}
+                        {entity.staffProfile.medicalPlan ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium rounded-full bg-sky-50 text-sky-700 border border-sky-200">
+                            <HeartPulse size={10} />
+                            Medical
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="lg:text-right shrink-0">
@@ -227,9 +298,9 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
                       </>
                     ) : (
                       <>
-                        {entity.payoutDetails?.monthlyBaseAmount ? (
+                        {monthlyPayout > 0 ? (
                           <p className="text-sm font-semibold text-slate-900 tabular-nums">
-                            {formatHkd(entity.payoutDetails.monthlyBaseAmount)}
+                            {formatHkd(monthlyPayout)}
                             <span className="text-xs font-normal text-slate-500"> / month</span>
                           </p>
                         ) : (
@@ -256,6 +327,24 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
                       >
                         Sales Pool
                       </button>
+                    ) : null}
+                    {type === "staff" ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setProfileEntity(entity)}
+                          className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-[#0066cc]/30 text-[#0066cc] hover:bg-[#0066cc]/5"
+                        >
+                          Profile
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPayslipEntity(entity)}
+                          className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 text-slate-600 hover:border-slate-400"
+                        >
+                          Payslip PDF
+                        </button>
+                      </>
                     ) : null}
                     <button
                       type="button"
@@ -292,6 +381,21 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
             setDialogOpen(false);
             setEditing(null);
           }}
+        />
+      ) : null}
+
+      {profileEntity ? (
+        <StaffProfileDrawer
+          entity={profileEntity}
+          onClose={() => setProfileEntity(null)}
+        />
+      ) : null}
+
+      {payslipEntity ? (
+        <PayslipPrintModal
+          entity={payslipEntity}
+          month={currentMonth}
+          onClose={() => setPayslipEntity(null)}
         />
       ) : null}
     </div>

@@ -77,8 +77,33 @@ export const seedEntities: CrmEntity[] = [
       accountName: "Chloe Ng",
       accountRef: "012-345678-901",
       bankName: "HSBC",
-      monthlyBaseAmount: 28000,
+      monthlyBaseAmount: 31300,
       payoutDayOfMonth: 28,
+    },
+    /*
+     * Manual operational records, entered by the founder or the CPA.
+     * Nothing here is computed from a statutory rule — LegionOne does not
+     * calculate MPF, contribution caps or continuous-contract entitlements.
+     */
+    staffPayoutBreakdown: {
+      baseSalaryHkd: 24000,
+      commissionHkd: 4500,
+      travelAllowanceHkd: 1500,
+      pettyCashHkd: 2500,
+      mpfEmployerHkd: 1200,
+      mpfEmployeeHkd: 1200,
+    },
+    staffProfile: {
+      roleTitle: "Campaign Manager",
+      hireDate: "2024-03-18",
+      jobDescription:
+        "Runs the KOL roster end to end — briefs, shortlists, timelines and client reporting for every campaign.",
+      insurancePlan: "Group Life + Work Injury · AIA #GL-8821",
+      medicalPlan: "Outpatient + Dental Tier A",
+      appraisalSummary:
+        "Reliable and fast with KOL outreach. 2026 review: consistently on top of multi-campaign weeks; next goal is handing over content QA.",
+      aiRoleNote:
+        "Reference only — carries three live campaigns and the entire KOL shortlist. Worth splitting brief-writing from roster management.",
     },
     createdAt: "2026-09-01T09:00:00.000Z",
     updatedAt: "2026-09-01T09:00:00.000Z",
@@ -97,8 +122,33 @@ export const seedEntities: CrmEntity[] = [
       method: "fps",
       accountName: "Marco Leung",
       accountRef: "99887766",
-      monthlyBaseAmount: 22000,
+      monthlyBaseAmount: 22300,
       payoutDayOfMonth: 28,
+    },
+    /*
+     * Manual operational records, entered by the founder or the CPA.
+     * Nothing here is computed from a statutory rule — LegionOne does not
+     * calculate MPF, contribution caps or continuous-contract entitlements.
+     */
+    staffPayoutBreakdown: {
+      baseSalaryHkd: 18000,
+      commissionHkd: 2200,
+      travelAllowanceHkd: 1200,
+      pettyCashHkd: 1800,
+      mpfEmployerHkd: 900,
+      mpfEmployeeHkd: 900,
+    },
+    staffProfile: {
+      roleTitle: "Content Producer",
+      hireDate: "2025-01-06",
+      jobDescription:
+        "Edits KOL video content and handles product pickup, sample logging and delivery.",
+      insurancePlan: "Group Life + Work Injury · AIA #GL-9043",
+      medicalPlan: "Outpatient Tier B",
+      appraisalSummary:
+        "Strong edit turnaround and a reliable pickup log. 2026 review: raised sample-loss issues with the warehouse; next goal is a shot-list template per campaign.",
+      aiRoleNote:
+        "Reference only — the quality gate on every piece of content. Pair with a second editor during peak launches.",
     },
     createdAt: "2026-09-01T09:00:00.000Z",
     updatedAt: "2026-09-01T09:00:00.000Z",
