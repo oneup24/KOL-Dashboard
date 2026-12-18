@@ -30,6 +30,7 @@ export const seedSalesCampaigns: SalesCampaign[] = [
         clientName: "Nimbus Beauty Group",
         stage: "Quoted",
         addedAt: "2026-11-06T14:10:00.000Z",
+        quotedAmountHkd: 68000,
       },
     ],
     createdAt: "2026-11-03T09:00:00.000Z",

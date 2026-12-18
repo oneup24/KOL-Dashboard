@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Briefcase, Building2, Package, UserCog, Wallet } from "lucide-react";
+import { ArrowUpRight, Briefcase, Building2, Package, TrendingUp, UserCog, Wallet } from "lucide-react";
 import EntityDirectory, { TYPE_META } from "@/components/crm/EntityDirectory";
 import PageHeader from "@/components/shared/PageHeader";
 import StatCard from "@/components/shared/StatCard";
@@ -34,20 +34,24 @@ const CrmSectionPage = ({ type }: CrmSectionPageProps) => {
   /** The open money tied to this group of counterparties. */
   const money = useMemo(() => {
     const category = type === "client" ? "client_invoice" : "supplier_bill";
-    const open = settlements.filter(
-      (record) =>
-        record.category === category &&
-        record.status !== "paid" &&
-        record.status !== "draft",
+    // Every non-draft invoice/bill is lifetime revenue/spend; a draft is not money yet.
+    const billed = settlements.filter(
+      (record) => record.category === category && record.status !== "draft",
     );
+    const open = billed.filter((record) => record.status !== "paid");
     const overdue = open.filter((record) => daysOverdue(record, todayIso()) > 0);
     return {
+      lifetimeTotal: billed.reduce((sum, record) => sum + record.amountHkd, 0),
+      baselineTotal: entities.reduce(
+        (sum, entity) => sum + (entity.historicalAmountHkd ?? 0),
+        0,
+      ),
       openTotal: open.reduce((sum, record) => sum + record.amountHkd, 0),
       openCount: open.length,
       overdueTotal: overdue.reduce((sum, record) => sum + record.amountHkd, 0),
       overdueCount: overdue.length,
     };
-  }, [settlements, type]);
+  }, [settlements, type, entities]);
 
   const stats: KpiStat[] = useMemo(() => {
     if (type === "client") {
@@ -60,6 +64,15 @@ const CrmSectionPage = ({ type }: CrmSectionPageProps) => {
           icon: Building2,
           color: "text-[#0066cc]",
           bg: "bg-[#0066cc]/10",
+        },
+        {
+          title: "Total Revenue",
+          value: formatHkd(money.baselineTotal + money.lifetimeTotal),
+          change: "baseline + invoiced",
+          isPositive: true,
+          icon: TrendingUp,
+          color: "text-emerald-500",
+          bg: "bg-emerald-100",
         },
         {
           title: "Open AR",
@@ -92,6 +105,15 @@ const CrmSectionPage = ({ type }: CrmSectionPageProps) => {
           icon: Package,
           color: "text-[#0066cc]",
           bg: "bg-[#0066cc]/10",
+        },
+        {
+          title: "Total Spend",
+          value: formatHkd(money.baselineTotal + money.lifetimeTotal),
+          change: "baseline + billed",
+          isPositive: true,
+          icon: TrendingUp,
+          color: "text-amber-500",
+          bg: "bg-amber-100",
         },
         {
           title: "Open AP",
@@ -168,7 +190,12 @@ const CrmSectionPage = ({ type }: CrmSectionPageProps) => {
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div
+        className={
+          "grid grid-cols-1 sm:grid-cols-2 gap-4 " +
+          (type === "staff" ? "xl:grid-cols-3" : "xl:grid-cols-4")
+        }
+      >
         {stats.map((stat) => (
           <StatCard key={stat.title} {...stat} />
         ))}

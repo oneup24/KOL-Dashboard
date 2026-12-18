@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
-import { Building2, Link2, Package, UserCog, UserPlus, Users } from "lucide-react";
+import { Building2, Link2, Package, Upload, UserCog, UserPlus, Users } from "lucide-react";
 import EntityDirectory from "@/components/crm/EntityDirectory";
 import AddKolDialog from "@/components/kols/AddKolDialog";
 import KolFilters from "@/components/kols/KolFilters";
 import KolGrid from "@/components/kols/KolGrid";
 import KolProfileDialog from "@/components/kols/KolProfileDialog";
 import PageHeader from "@/components/shared/PageHeader";
+import SmartImportDialog from "@/components/shared/SmartImportDialog";
 import { useKol } from "@/context/KolContext";
 import { parseKolSourceInput } from "@/utils/kolUrl";
 import type { StoredEntityType } from "@/context/CrmEntitiesContext";
@@ -32,6 +33,7 @@ const KolsPage = () => {
   const [quickSource, setQuickSource] = useState("");
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickNotice, setQuickNotice] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   // Every custom list in the CRM, sorted — the filter row is built from data,
   // not from a hardcoded taxonomy.
@@ -161,6 +163,13 @@ const KolsPage = () => {
               >
                 <UserPlus size={14} /> Quick Add
               </button>
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50"
+              >
+                <Upload size={14} /> Import Excel / CSV
+              </button>
             </div>
             {quickNotice ? (
               <p className="mt-2 text-xs text-slate-500">{quickNotice}</p>
@@ -195,6 +204,9 @@ const KolsPage = () => {
                 setQuickSource("");
               }}
             />
+          ) : null}
+          {importOpen ? (
+            <SmartImportDialog kind="kol" onClose={() => setImportOpen(false)} />
           ) : null}
         </>
       ) : (

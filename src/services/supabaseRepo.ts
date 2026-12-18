@@ -20,6 +20,9 @@ import type {
   KolTier,
   PayoutDetails,
   Platform,
+  SalesCampaign,
+  SalesCampaignStage,
+  SalesPoolEntry,
   SettlementRecord,
 } from "@/types";
 
@@ -59,6 +62,9 @@ interface CrmEntityRow {
   tags: string[] | null;
   notes: string | null;
   payout_details: PayoutDetails | null;
+  category: string | null;
+  folder_url: string | null;
+  historical_amount_hkd: number | string | null;
   created_at: string;
   updated_at: string;
 }
@@ -147,6 +153,19 @@ interface CommerceOrderRow {
   stock_deducted: boolean;
   settlement_id: string | null;
   notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface SalesCampaignRow {
+  id: string;
+  workspace_id: string;
+  name: string;
+  product_focus: string;
+  pitch_deck_url: string | null;
+  owner: string;
+  status: string;
+  pool: unknown;
   created_at: string;
   updated_at: string;
 }
@@ -242,6 +261,12 @@ const entityFromRow = (row: CrmEntityRow): CrmEntity => ({
   tags: row.tags ?? [],
   notes: row.notes ?? undefined,
   payoutDetails: row.payout_details ?? undefined,
+  category: row.category ?? undefined,
+  folderUrl: row.folder_url ?? undefined,
+  historicalAmountHkd:
+    row.historical_amount_hkd === null || row.historical_amount_hkd === undefined
+      ? undefined
+      : Number(row.historical_amount_hkd),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -346,6 +371,53 @@ const orderFromRow = (row: CommerceOrderRow): CommerceOrder => ({
   updatedAt: row.updated_at,
 });
 
+const STAGES: SalesCampaignStage[] = [
+  "Target",
+  "Pitch Sent",
+  "Interested",
+  "Quoted",
+  "Confirmed",
+];
+
+const poolEntryFromRow = (raw: unknown): SalesPoolEntry | null => {
+  if (typeof raw !== "object" || raw === null) return null;
+  const entry = raw as Partial<SalesPoolEntry>;
+  if (typeof entry.clientEntityId !== "string" || typeof entry.clientName !== "string") {
+    return null;
+  }
+  const stage = STAGES.includes(entry.stage as SalesCampaignStage)
+    ? (entry.stage as SalesCampaignStage)
+    : "Target";
+  return {
+    clientEntityId: entry.clientEntityId,
+    clientName: entry.clientName,
+    stage,
+    addedAt: typeof entry.addedAt === "string" ? entry.addedAt : new Date().toISOString(),
+    notes: typeof entry.notes === "string" ? entry.notes : undefined,
+    quotedAmountHkd:
+      entry.quotedAmountHkd === undefined || entry.quotedAmountHkd === null
+        ? undefined
+        : Number(entry.quotedAmountHkd),
+  };
+};
+
+const salesCampaignFromRow = (row: SalesCampaignRow): SalesCampaign => ({
+  id: row.id,
+  name: row.name,
+  productFocus: row.product_focus ?? "",
+  pitchDeckUrl: row.pitch_deck_url ?? undefined,
+  owner: row.owner ?? "",
+  status:
+    row.status === "Planning" || row.status === "Completed" ? row.status : "Active",
+  pool: Array.isArray(row.pool)
+    ? row.pool
+        .map(poolEntryFromRow)
+        .filter((entry): entry is SalesPoolEntry => entry !== null)
+    : [],
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
 const settlementFromRow = (row: SettlementRow): SettlementRecord => ({
   id: row.id,
   category: row.category as SettlementRecord["category"],
@@ -397,6 +469,10 @@ export interface WorkspaceRepo {
   saveCommerceProduct(product: CommerceProduct): Promise<void>;
   loadCommerceOrders(): Promise<CommerceOrder[]>;
   saveCommerceOrder(order: CommerceOrder): Promise<void>;
+
+  loadSalesCampaigns(): Promise<SalesCampaign[]>;
+  saveSalesCampaign(campaign: SalesCampaign): Promise<void>;
+  deleteSalesCampaign(id: string): Promise<void>;
 }
 
 /**
@@ -439,6 +515,9 @@ export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
           tags: entity.tags,
           notes: entity.notes ?? null,
           payout_details: entity.payoutDetails ?? null,
+          category: entity.category ?? null,
+          folder_url: entity.folderUrl ?? null,
+          historical_amount_hkd: entity.historicalAmountHkd ?? 0,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "workspace_id,code" },
@@ -780,6 +859,50 @@ export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
           { onConflict: "id" },
         );
         if (error) throw new Error(describe(error, "Could not save the order."));
+      });
+    },
+
+    // --- Sales campaigns (the product-side pipeline, not KOL campaigns) ---
+
+    async loadSalesCampaigns(): Promise<SalesCampaign[]> {
+      const { data, error } = await client
+        .from("sales_campaigns")
+        .select("*")
+        .eq("workspace_id", workspaceId)
+        .order("updated_at", { ascending: false });
+      if (error) throw new Error(describe(error, "Could not load the sales campaigns."));
+      return asRows<SalesCampaignRow>(data).map(salesCampaignFromRow);
+    },
+
+    async saveSalesCampaign(campaign: SalesCampaign): Promise<void> {
+      await enqueue(workspaceId, async () => {
+        const { error } = await client.from("sales_campaigns").upsert(
+          {
+            id: campaign.id,
+            workspace_id: workspaceId,
+            name: campaign.name,
+            product_focus: campaign.productFocus,
+            pitch_deck_url: campaign.pitchDeckUrl ?? null,
+            owner: campaign.owner,
+            status: campaign.status,
+            pool: campaign.pool,
+            created_at: campaign.createdAt,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "id" },
+        );
+        if (error) throw new Error(describe(error, "Could not save the sales campaign."));
+      });
+    },
+
+    async deleteSalesCampaign(id: string): Promise<void> {
+      await enqueue(workspaceId, async () => {
+        const { error } = await client
+          .from("sales_campaigns")
+          .delete()
+          .eq("workspace_id", workspaceId)
+          .eq("id", id);
+        if (error) throw new Error(describe(error, "Could not remove the sales campaign."));
       });
     },
   };

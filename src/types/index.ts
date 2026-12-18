@@ -212,6 +212,16 @@ export interface CrmEntity {
   staffPayoutBreakdown?: StaffPayoutBreakdown;
   /** The people profile behind a staff record — role, tenure and benefits. */
   staffProfile?: StaffProfileDetails;
+  /** Supplier category (Packaging, Logistics, …) or client industry / vertical. */
+  category?: string;
+  /** External Google Drive / Excel / Sheet folder link for this counterparty. */
+  folderUrl?: string;
+  /**
+   * Baseline from the founder's Excel before LegionOne invoices or bills:
+   * historical revenue for a client, historical spend for a supplier.
+   * Added to Total Revenue / Total Spend automatically.
+   */
+  historicalAmountHkd?: number;
   createdAt: string; // ISO
   updatedAt: string; // ISO
 }
@@ -930,7 +940,12 @@ export type UltimatePaDraft =
  * A pipeline rather than a checklist: each step is a decision the boss has
  * to make, so the stage is the only thing that changes when it is advanced.
  */
-export type SalesCampaignStage = "Target" | "Pitch Sent" | "Interested" | "Quoted";
+export type SalesCampaignStage =
+  | "Target"
+  | "Pitch Sent"
+  | "Interested"
+  | "Quoted"
+  | "Confirmed";
 
 /**
  * One client pulled into a sales campaign.
@@ -944,6 +959,8 @@ export interface SalesPoolEntry {
   stage: SalesCampaignStage;
   addedAt: string;
   notes?: string;
+  /** Expected deal value while Quoted; actual revenue once Confirmed. */
+  quotedAmountHkd?: number;
 }
 
 /**

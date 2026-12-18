@@ -5,33 +5,36 @@ import {
   FileText,
   Plus,
   Target,
+  Trash2,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
 import EmptyState from "@/components/shared/EmptyState";
 import PageHeader from "@/components/shared/PageHeader";
+import EntityDetailDrawer from "@/components/crm/EntityDetailDrawer";
+import EntityDialog from "@/components/crm/EntityDialog";
 import { useCrmEntities } from "@/context/CrmEntitiesContext";
 import {
+  SALES_STAGE_ORDER,
   useSalesCampaigns,
   type NewSalesCampaignInput,
 } from "@/context/SalesCampaignsContext";
-import { formatDay } from "@/utils/format";
-import type { SalesCampaign, SalesCampaignStage } from "@/types";
+import { formatDay, formatHkd } from "@/utils/format";
+import type {
+  CrmEntity,
+  SalesCampaign,
+  SalesCampaignStage,
+  SalesPoolEntry,
+} from "@/types";
 
-/** The pipeline a client walks — mirrors the stage order in the context. */
-const STAGE_ORDER: SalesCampaignStage[] = [
-  "Target",
-  "Pitch Sent",
-  "Interested",
-  "Quoted",
-];
-
-/** Slate while it is early, Action Blue once it is real. */
+/** Slate while it is early, Action Blue once it is quoted, emerald when confirmed. */
 const stageBadge: Record<SalesCampaignStage, string> = {
   Target: "bg-slate-100 text-slate-600",
   "Pitch Sent": "bg-slate-200 text-slate-700",
   Interested: "bg-[#0066cc]/10 text-[#0066cc]",
   Quoted: "bg-[#0066cc] text-white",
+  Confirmed: "bg-emerald-600 text-white",
 };
 
 const campaignStatusBadge: Record<SalesCampaign["status"], string> = {
@@ -47,8 +50,9 @@ const inputClass =
  * The sales campaigns screen.
  *
  * One list of pitches on the left, the working campaign on the right: the
- * pool of CRM clients being pitched, and how far each one has got. Nothing
- * here is about creators — this is winning a customer.
+ * pool of CRM clients being pitched, expected vs actual revenue, and how far
+ * each client has got. Nothing here is about creators — this is winning a
+ * customer.
  */
 const SalesCampaignsPage = () => {
   const {
@@ -56,14 +60,18 @@ const SalesCampaignsPage = () => {
     createSalesCampaign,
     addClientToPool,
     advanceClientStage,
+    updatePoolEntry,
+    removeClientFromPool,
   } = useSalesCampaigns();
-  const { getByType } = useCrmEntities();
+  const { getByType, getEntityById } = useCrmEntities();
 
   const clients = useMemo(() => getByType("client"), [getByType]);
   const [selectedId, setSelectedId] = useState<string>("");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [newClientOpen, setNewClientOpen] = useState(false);
   const [clientId, setClientId] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [drawerClientId, setDrawerClientId] = useState<string | null>(null);
 
   const selected = useMemo<SalesCampaign | undefined>(() => {
     if (salesCampaigns.length === 0) return undefined;
@@ -76,13 +84,34 @@ const SalesCampaignsPage = () => {
     [selected],
   );
 
+  /** Expected revenue is what is Quoted; actual revenue is what is Confirmed. */
+  const revenue = useMemo(() => {
+    const pool = selected?.pool ?? [];
+    let quoted = 0;
+    let confirmed = 0;
+    let quotedCount = 0;
+    let confirmedCount = 0;
+    for (const entry of pool) {
+      if (entry.stage === "Quoted") {
+        quoted += entry.quotedAmountHkd ?? 0;
+        quotedCount += 1;
+      }
+      if (entry.stage === "Confirmed") {
+        confirmed += entry.quotedAmountHkd ?? 0;
+        confirmedCount += 1;
+      }
+    }
+    return { quoted, confirmed, quotedCount, confirmedCount };
+  }, [selected]);
+
   const chosenClient = clients.find((client) => client.id === clientId);
   const chosenIsPooled = chosenClient ? pooledIds.has(chosenClient.id) : false;
+  const drawerEntity = drawerClientId ? (getEntityById(drawerClientId) ?? null) : null;
 
   const handlePull = () => {
     if (!selected || !chosenClient || chosenIsPooled) return;
     addClientToPool(selected.id, chosenClient);
-    setNotice(`${chosenClient.name} added to the pool as a target.`);
+    setNotice(chosenClient.name + " added to the pool as a target.");
     setClientId("");
   };
 
@@ -94,7 +123,21 @@ const SalesCampaignsPage = () => {
   const handleCreate = (input: NewSalesCampaignInput) => {
     const created = createSalesCampaign(input);
     setSelectedId(created.id);
-    setNotice(`${created.name} created.`);
+    setNotice(created.name + " created.");
+  };
+
+  /** A brand-new client saved inline is pooled into this campaign at once. */
+  const handleClientCreated = (created: CrmEntity) => {
+    if (!selected) return;
+    addClientToPool(selected.id, created);
+    setNotice(created.name + " created and added to " + selected.name + ".");
+  };
+
+  const handleRemove = (entry: SalesPoolEntry) => {
+    if (!selected) return;
+    const name = getEntityById(entry.clientEntityId)?.name ?? entry.clientName;
+    removeClientFromPool(selected.id, entry.clientEntityId);
+    setNotice(name + " removed from the pool.");
   };
 
   const newButton = (
@@ -134,18 +177,22 @@ const SalesCampaignsPage = () => {
                     setSelectedId(campaign.id);
                     setNotice(null);
                   }}
-                  className={`w-full text-left bg-white rounded-xl border p-4 transition-colors ${
-                    isActive
+                  className={
+                    "w-full text-left bg-white rounded-xl border p-4 transition-colors " +
+                    (isActive
                       ? "border-[#0066cc] ring-1 ring-[#0066cc]/20"
-                      : "border-slate-200/80 hover:border-slate-300"
-                  }`}
+                      : "border-slate-200/80 hover:border-slate-300")
+                  }
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-sm font-semibold text-slate-900">
                       {campaign.name}
                     </span>
                     <span
-                      className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold ${campaignStatusBadge[campaign.status]}`}
+                      className={
+                        "shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold " +
+                        campaignStatusBadge[campaign.status]
+                      }
                     >
                       {campaign.status}
                     </span>
@@ -164,13 +211,16 @@ const SalesCampaignsPage = () => {
             })}
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200/80 p-5">
+          <div className="bg-white rounded-xl border border-slate-200/80 p-5 min-w-0">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-lg font-semibold text-slate-900">{selected.name}</h3>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${campaignStatusBadge[selected.status]}`}
+                    className={
+                      "px-2 py-0.5 rounded-full text-[11px] font-semibold " +
+                      campaignStatusBadge[selected.status]
+                    }
                   >
                     {selected.status}
                   </span>
@@ -218,6 +268,32 @@ const SalesCampaignsPage = () => {
               </div>
             </dl>
 
+            {/* Expected vs actual revenue */}
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-xl border border-[#0066cc]/20 bg-[#0066cc]/5 px-4 py-3">
+                <p className="text-[11px] uppercase tracking-wider text-[#0066cc] font-semibold">
+                  Expected Revenue (Quoted)
+                </p>
+                <p className="text-xl font-bold text-[#0066cc] tabular-nums mt-0.5">
+                  {formatHkd(revenue.quoted)}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {revenue.quotedCount} client{revenue.quotedCount === 1 ? "" : "s"} quoted
+                </p>
+              </div>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                <p className="text-[11px] uppercase tracking-wider text-emerald-700 font-semibold">
+                  Actual Revenue (Confirmed)
+                </p>
+                <p className="text-xl font-bold text-emerald-700 tabular-nums mt-0.5">
+                  {formatHkd(revenue.confirmed)}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {revenue.confirmedCount} client{revenue.confirmedCount === 1 ? "" : "s"} confirmed
+                </p>
+              </div>
+            </div>
+
             <div className="mt-6 border-t border-slate-100 pt-4">
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-semibold text-slate-800 inline-flex items-center gap-2">
@@ -232,7 +308,8 @@ const SalesCampaignsPage = () => {
                 <select
                   value={clientId}
                   onChange={(e) => setClientId(e.target.value)}
-                  className={`${inputClass} sm:w-72`}
+                  aria-label="Choose a CRM client"
+                  className={inputClass + " sm:w-64"}
                 >
                   <option value="">Choose a CRM client</option>
                   {clients.map((client) => (
@@ -249,6 +326,13 @@ const SalesCampaignsPage = () => {
                 >
                   <Plus size={14} /> Pull CRM Client into Pool
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setNewClientOpen(true)}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50"
+                >
+                  <UserPlus size={14} /> New Client
+                </button>
               </div>
 
               {chosenClient && chosenIsPooled ? (
@@ -264,58 +348,31 @@ const SalesCampaignsPage = () => {
                     No clients in this pool yet
                   </p>
                   <p className="text-xs text-slate-400 mt-1">
-                    Pull a CRM client in to start working this pitch.
+                    Pull a CRM client in, or create a new client, to start working this pitch.
                   </p>
                 </div>
               ) : (
                 <ul className="mt-4 divide-y divide-slate-100">
-                  {selected.pool.map((entry) => {
-                    const isFinal = entry.stage === "Quoted";
-                    const step = STAGE_ORDER.indexOf(entry.stage) + 1;
-                    return (
-                      <li
-                        key={entry.clientEntityId}
-                        className="flex flex-wrap items-center justify-between gap-3 py-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-slate-900 truncate">
-                            {entry.clientName}
-                          </p>
-                          <p className="text-xs text-slate-400 mt-0.5">
-                            Added{" "}
-                            <span className="tabular-nums">{formatDay(entry.addedAt)}</span>
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${stageBadge[entry.stage]}`}
-                          >
-                            {entry.stage}
-                          </span>
-                          <span className="text-xs text-slate-400 tabular-nums">
-                            {step}/{STAGE_ORDER.length}
-                          </span>
-                          {isFinal ? (
-                            <button
-                              type="button"
-                              disabled
-                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 cursor-not-allowed"
-                            >
-                              Quoted
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleAdvance(entry.clientEntityId)}
-                              className="inline-flex items-center gap-1 text-xs font-medium text-[#0066cc] hover:text-[#0052a3]"
-                            >
-                              Advance Stage <ArrowRight size={13} />
-                            </button>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
+                  {selected.pool.map((entry) => (
+                    <PoolRow
+                      key={entry.clientEntityId}
+                      entry={entry}
+                      clientEntity={getEntityById(entry.clientEntityId)}
+                      stageIndex={Math.max(0, SALES_STAGE_ORDER.indexOf(entry.stage))}
+                      totalStages={SALES_STAGE_ORDER.length}
+                      onOpenClient={(id) => setDrawerClientId(id)}
+                      onStageChange={(stage) =>
+                        updatePoolEntry(selected.id, entry.clientEntityId, { stage })
+                      }
+                      onAdvance={() => handleAdvance(entry.clientEntityId)}
+                      onValueChange={(value) =>
+                        updatePoolEntry(selected.id, entry.clientEntityId, {
+                          quotedAmountHkd: value,
+                        })
+                      }
+                      onRemove={() => handleRemove(entry)}
+                    />
+                  ))}
                 </ul>
               )}
             </div>
@@ -329,7 +386,182 @@ const SalesCampaignsPage = () => {
           onCreate={handleCreate}
         />
       ) : null}
+
+      {newClientOpen ? (
+        <EntityDialog
+          type="client"
+          entity={null}
+          onClose={() => setNewClientOpen(false)}
+          onCreated={handleClientCreated}
+        />
+      ) : null}
+
+      {drawerEntity ? (
+        <EntityDetailDrawer
+          entity={drawerEntity}
+          type="client"
+          onClose={() => setDrawerClientId(null)}
+        />
+      ) : null}
     </div>
+  );
+};
+
+interface PoolRowProps {
+  entry: SalesPoolEntry;
+  clientEntity?: CrmEntity;
+  stageIndex: number;
+  totalStages: number;
+  onOpenClient: (clientEntityId: string) => void;
+  onStageChange: (stage: SalesCampaignStage) => void;
+  onAdvance: () => void;
+  onValueChange: (value: number | undefined) => void;
+  onRemove: () => void;
+}
+
+/** One pooled client: clickable to the drawer, stage, value and quick advance. */
+const PoolRow = ({
+  entry,
+  clientEntity,
+  stageIndex,
+  totalStages,
+  onOpenClient,
+  onStageChange,
+  onAdvance,
+  onValueChange,
+  onRemove,
+}: PoolRowProps) => {
+  const stored = entry.quotedAmountHkd;
+  const [amountDraft, setAmountDraft] = useState(
+    stored === undefined ? "" : String(stored),
+  );
+
+  // Keep the draft in step when the stored value changes elsewhere, without
+  // normalising what the founder is mid-way through typing ("5000.").
+  useEffect(() => {
+    setAmountDraft((prev) => {
+      if (stored === undefined) return prev === "" ? prev : "";
+      if (prev.trim() === "" || Number(prev) !== stored) return String(stored);
+      return prev;
+    });
+  }, [stored]);
+
+  const handleAmountChange = (raw: string) => {
+    setAmountDraft(raw);
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      onValueChange(undefined);
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed) && parsed >= 0) onValueChange(parsed);
+  };
+
+  const name = clientEntity?.name ?? entry.clientName;
+  const isConfirmed = entry.stage === "Confirmed";
+  const valueTone =
+    entry.stage === "Confirmed"
+      ? "border-emerald-400 ring-1 ring-emerald-200"
+      : entry.stage === "Quoted"
+        ? "border-[#0066cc] ring-1 ring-[#0066cc]/20"
+        : "border-slate-200";
+
+  const header = (
+    <>
+      <span className="block text-sm font-medium text-slate-900 truncate group-hover:text-[#0066cc] group-hover:underline">
+        {name}
+      </span>
+      <span className="block text-xs text-slate-400 mt-0.5">
+        Added <span className="tabular-nums">{formatDay(entry.addedAt)}</span>
+        <span className="mx-1.5">·</span>
+        <span className="tabular-nums">
+          {stageIndex + 1}/{totalStages}
+        </span>
+      </span>
+    </>
+  );
+
+  return (
+    <li className="py-3.5">
+      <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+        {clientEntity ? (
+          <button
+            type="button"
+            onClick={() => onOpenClient(entry.clientEntityId)}
+            className="group min-w-0 flex-1 text-left"
+          >
+            {header}
+          </button>
+        ) : (
+          <div className="min-w-0 flex-1">{header}</div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <select
+            value={entry.stage}
+            onChange={(event) =>
+              onStageChange(event.target.value as SalesCampaignStage)
+            }
+            aria-label={"Stage for " + name}
+            className={
+              "px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-transparent outline-none focus:ring-2 focus:ring-slate-200 " +
+              stageBadge[entry.stage]
+            }
+          >
+            {SALES_STAGE_ORDER.map((stage) => (
+              <option key={stage} value={stage} className="bg-white text-slate-900 font-normal">
+                {stage}
+              </option>
+            ))}
+          </select>
+
+          <div className="relative">
+            <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-slate-400">
+              HK$
+            </span>
+            <input
+              type="number"
+              min={0}
+              step={100}
+              inputMode="decimal"
+              value={amountDraft}
+              onChange={(event) => handleAmountChange(event.target.value)}
+              aria-label={"HKD value for " + name}
+              title="Quoted / confirmed value in HKD"
+              placeholder="0"
+              className={
+                "w-32 pl-9 pr-2 py-1.5 rounded-lg border bg-white text-xs font-medium text-slate-900 tabular-nums outline-none focus:ring-2 focus:ring-slate-200 " +
+                valueTone
+              }
+            />
+          </div>
+
+          {isConfirmed ? (
+            <span className="inline-flex items-center px-1.5 py-1.5 text-xs font-medium text-emerald-700 whitespace-nowrap">
+              Confirmed
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onAdvance}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#0066cc] hover:text-[#0052a3] px-1 py-1.5 whitespace-nowrap"
+            >
+              Advance <ArrowRight size={13} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={"Remove " + name + " from the pool"}
+            title="Remove from pool"
+            className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </div>
+    </li>
   );
 };
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   Building2,
+  ExternalLink,
   HeartPulse,
   Package,
   Pencil,
@@ -9,19 +9,22 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  Upload,
   UserCog,
 } from "lucide-react";
 import EmptyState from "@/components/shared/EmptyState";
 import SectionCard from "@/components/shared/SectionCard";
-import { useCrmEntities, type StoredEntityType } from "@/context/CrmEntitiesContext";
-import { useSalesCampaigns } from "@/context/SalesCampaignsContext";
-import { useSettlements } from "@/context/SettlementsContext";
-import { formatHkd } from "@/utils/format";
-import { netPayoutFromBreakdown, tenureFromHireDate } from "@/utils/staffPayouts";
-import type { CrmEntity, SettlementRecord } from "@/types";
+import SmartImportDialog from "@/components/shared/SmartImportDialog";
+import EntityDetailDrawer from "@/components/crm/EntityDetailDrawer";
 import EntityDialog from "@/components/crm/EntityDialog";
 import PayslipPrintModal from "@/components/crm/PayslipPrintModal";
+import SalesPoolPickerModal from "@/components/crm/SalesPoolPickerModal";
 import StaffProfileDrawer from "@/components/crm/StaffProfileDrawer";
+import { useCrmEntities, type StoredEntityType } from "@/context/CrmEntitiesContext";
+import { useSettlements } from "@/context/SettlementsContext";
+import { formatDay, formatHkd } from "@/utils/format";
+import { netPayoutFromBreakdown, tenureFromHireDate } from "@/utils/staffPayouts";
+import type { CrmEntity, PayoutMethod } from "@/types";
 
 interface EntityDirectoryProps {
   type: StoredEntityType;
@@ -51,89 +54,120 @@ export const TYPE_META: Record<
   },
 };
 
-/**
- * A settlement still owed by a counterparty.
- *
- * A draft is not a receivable and a paid one is not owed, so neither counts:
- * only the records that have been approved, locked or pushed to Xero.
- */
-const isOpen = (record: SettlementRecord): boolean =>
-  record.status !== "paid" && record.status !== "draft";
+const payoutMethodLabels: Record<PayoutMethod, string> = {
+  fps: "FPS",
+  bank_transfer: "Bank transfer",
+  cheque: "Cheque",
+  other: "Other",
+};
+
+/** Ensures an external folder link carries a scheme so the browser opens it. */
+const externalHref = (raw: string): string => {
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return "https://" + trimmed.replace(/^\/+/, "");
+};
 
 /**
  * The non-KOL half of the unified CRM depot — clients, suppliers and staff.
  *
  * Reads and writes go through `CrmEntitiesContext`; this component never
  * touches the seed data directly. The money columns come from the settlements
- * ledger, so a client who owes money shows it here without anyone entering
- * the figure twice.
+ * ledger plus each record's Excel baseline, so Total Revenue / Total Spend
+ * read the same everywhere without anyone entering a figure twice.
  */
 const EntityDirectory = ({ type }: EntityDirectoryProps) => {
-  const { getByType, removeEntity } = useCrmEntities();
+  const { getByType, getEntityById, removeEntity } = useCrmEntities();
   const { settlements } = useSettlements();
-  const { salesCampaigns, addClientToPool } = useSalesCampaigns();
-  const navigate = useNavigate();
   const [search, setSearch] = useState<string>("");
+  const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<CrmEntity | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [profileEntity, setProfileEntity] = useState<CrmEntity | null>(null);
   const [payslipEntity, setPayslipEntity] = useState<CrmEntity | null>(null);
+  const [poolPickerEntity, setPoolPickerEntity] = useState<CrmEntity | null>(null);
+  const [drawerId, setDrawerId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   /** The current pay period, e.g. "2026-12". */
   const currentMonth = useMemo(() => {
     const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    return now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
   }, []);
 
   const meta = TYPE_META[type];
 
+  /** Every row of this type, before search / category filters. */
+  const allRows = useMemo(() => getByType(type), [getByType, type]);
+
+  /** Distinct supplier categories, sorted — the filter chips are built from data. */
+  const categories = useMemo(() => {
+    if (type !== "supplier") return [];
+    const set = new Set<string>();
+    for (const entity of allRows) {
+      const category = entity.category?.trim();
+      if (category) set.add(category);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [allRows, type]);
+
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return getByType(type).filter((e) => {
+    return allRows.filter((entity) => {
+      if (
+        type === "supplier" &&
+        categoryFilter !== "All" &&
+        (entity.category ?? "") !== categoryFilter
+      ) {
+        return false;
+      }
       if (q.length === 0) return true;
       return (
-        e.name.toLowerCase().includes(q) ||
-        e.email.toLowerCase().includes(q) ||
-        e.whatsapp.toLowerCase().includes(q) ||
-        (e.contactPerson ?? "").toLowerCase().includes(q) ||
-        e.tags.some((t) => t.toLowerCase().includes(q))
+        entity.name.toLowerCase().includes(q) ||
+        entity.email.toLowerCase().includes(q) ||
+        entity.whatsapp.toLowerCase().includes(q) ||
+        (entity.contactPerson ?? "").toLowerCase().includes(q) ||
+        (entity.category ?? "").toLowerCase().includes(q) ||
+        entity.tags.some((tag) => tag.toLowerCase().includes(q))
       );
     });
-  }, [getByType, type, search]);
+  }, [allRows, type, search, categoryFilter]);
 
-  /** The open money owed to or by one counterparty, by settlement category. */
-  const openFor = useMemo(() => {
-    const map = new Map<string, number>();
+  /** Lifetime billed (non-draft), open money and the earliest open due date. */
+  const money = useMemo(() => {
+    const lifetime = new Map<string, number>();
+    const open = new Map<string, number>();
+    const nextDue = new Map<string, string>();
+    const category =
+      type === "client"
+        ? "client_invoice"
+        : type === "supplier"
+          ? "supplier_bill"
+          : null;
+    if (!category) return { lifetime, open, nextDue };
+
     for (const record of settlements) {
-      if (!isOpen(record)) continue;
-      const relevant =
-        (type === "client" && record.category === "client_invoice") ||
-        (type === "supplier" && record.category === "supplier_bill");
-      if (!relevant) continue;
-      map.set(record.entityId, (map.get(record.entityId) ?? 0) + record.amountHkd);
+      if (record.category !== category) continue;
+      if (record.status === "draft") continue;
+      lifetime.set(
+        record.entityId,
+        (lifetime.get(record.entityId) ?? 0) + record.amountHkd,
+      );
+      if (record.status === "paid") continue;
+      open.set(record.entityId, (open.get(record.entityId) ?? 0) + record.amountHkd);
+      if (type === "supplier" && record.dueDate) {
+        const current = nextDue.get(record.entityId);
+        if (!current || record.dueDate < current) {
+          nextDue.set(record.entityId, record.dueDate);
+        }
+      }
     }
-    return map;
+    return { lifetime, open, nextDue };
   }, [settlements, type]);
 
-  /** The sales campaign a client would be pulled into. */
-  const targetCampaign = useMemo(
-    () =>
-      salesCampaigns.find((campaign) => campaign.status === "Active") ??
-      salesCampaigns[0],
-    [salesCampaigns],
-  );
-
-  const pullIntoSalesPool = (entity: CrmEntity) => {
-    if (!targetCampaign) {
-      navigate("/campaigns/sales");
-      return;
-    }
-    addClientToPool(targetCampaign.id, entity);
-    setNotice(`${entity.name} added to ${targetCampaign.name}.`);
-  };
-
-  const openLabel = type === "client" ? "Open AR" : "Open AP";
+  const drawerEntity = drawerId ? (getEntityById(drawerId) ?? null) : null;
+  const clickableRow = type === "client" || type === "supplier";
 
   /** One line of the itemised breakdown, or nothing when it does not apply. */
   const breakdownChip = (label: string, value?: number) => {
@@ -150,8 +184,8 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative w-full sm:max-w-sm">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="relative w-full lg:max-w-sm">
           <Search
             size={18}
             className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
@@ -160,22 +194,55 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={`Search ${meta.label.toLowerCase()}...`}
-            aria-label={`Search ${meta.label}`}
+            placeholder={"Search " + meta.label.toLowerCase() + "..."}
+            aria-label={"Search " + meta.label}
             className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
           />
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditing(null);
-            setDialogOpen(true);
-          }}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#0066cc] text-white rounded-lg text-sm font-medium hover:bg-[#0052a3]"
-        >
-          <Plus size={16} /> Add {meta.singular}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50"
+          >
+            <Upload size={16} /> Import Excel / CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditing(null);
+              setDialogOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#0066cc] text-white rounded-lg text-sm font-medium hover:bg-[#0052a3]"
+          >
+            <Plus size={16} /> Add {meta.singular}
+          </button>
+        </div>
       </div>
+
+      {type === "supplier" && categories.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter suppliers by category">
+          {["All", ...categories].map((category) => {
+            const active = categoryFilter === category;
+            return (
+              <button
+                key={category}
+                type="button"
+                onClick={() => setCategoryFilter(category)}
+                aria-pressed={active}
+                className={
+                  "px-3 py-1 text-xs font-medium rounded-full border transition-colors " +
+                  (active
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50")
+                }
+              >
+                {category}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       {type === "staff" ? (
         <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
@@ -190,28 +257,48 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
       ) : null}
 
       {rows.length === 0 ? (
-        <EmptyState
-          icon={meta.icon}
-          title={`No ${meta.label.toLowerCase()} yet`}
-          description={`${meta.blurb} Add your first ${meta.singular.toLowerCase()} to get started.`}
-          action={
+        allRows.length > 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-10 text-center">
+            <p className="text-sm font-medium text-slate-600">
+              No {meta.label.toLowerCase()} match your filters
+            </p>
             <button
               type="button"
               onClick={() => {
-                setEditing(null);
-                setDialogOpen(true);
+                setSearch("");
+                setCategoryFilter("All");
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#0066cc] text-white rounded-lg text-sm font-medium hover:bg-[#0052a3]"
+              className="mt-3 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-600 hover:border-slate-400"
             >
-              <Plus size={16} /> Add {meta.singular}
+              Clear filters
             </button>
-          }
-        />
+          </div>
+        ) : (
+          <EmptyState
+            icon={meta.icon}
+            title={"No " + meta.label.toLowerCase() + " yet"}
+            description={meta.blurb + " Add your first " + meta.singular.toLowerCase() + " to get started."}
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setDialogOpen(true);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#0066cc] text-white rounded-lg text-sm font-medium hover:bg-[#0052a3]"
+              >
+                <Plus size={16} /> Add {meta.singular}
+              </button>
+            }
+          />
+        )
       ) : (
         <SectionCard noPadding>
           <div className="divide-y divide-slate-100">
             {rows.map((entity) => {
-              const open = openFor.get(entity.id) ?? 0;
+              const open = money.open.get(entity.id) ?? 0;
+              const total = (entity.historicalAmountHkd ?? 0) + (money.lifetime.get(entity.id) ?? 0);
+              const due = money.nextDue.get(entity.id);
               const breakdown = entity.staffPayoutBreakdown;
               // The itemised breakdown is the real payout; the simple monthly
               // amount is only the fallback for a record without one.
@@ -221,24 +308,68 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
               return (
                 <div
                   key={entity.id}
-                  className="px-5 py-4 flex flex-col lg:flex-row lg:items-center gap-3 hover:bg-slate-50/60"
+                  onClick={
+                    clickableRow
+                      ? () => {
+                          setNotice(null);
+                          setDrawerId(entity.id);
+                        }
+                      : undefined
+                  }
+                  className={
+                    "px-5 py-4 flex flex-col lg:flex-row lg:items-center gap-3 hover:bg-slate-50/60" +
+                    (clickableRow ? " cursor-pointer" : "")
+                  }
                 >
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <p className="font-semibold text-slate-900 truncate">{entity.name}</p>
+                      {clickableRow ? (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setNotice(null);
+                            setDrawerId(entity.id);
+                          }}
+                          className="font-semibold text-slate-900 truncate hover:text-[#0066cc] hover:underline text-left"
+                        >
+                          {entity.name}
+                        </button>
+                      ) : (
+                        <p className="font-semibold text-slate-900 truncate">{entity.name}</p>
+                      )}
                       <span className="text-[10px] font-mono text-slate-400">{entity.id}</span>
+                      {entity.category ? (
+                        <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                          {entity.category}
+                        </span>
+                      ) : null}
                       <span
-                        className={`px-2 py-0.5 text-[10px] font-medium rounded-full border ${
-                          entity.status === "active"
+                        className={
+                          "px-2 py-0.5 text-[10px] font-medium rounded-full border " +
+                          (entity.status === "active"
                             ? "bg-emerald-100 text-emerald-700 border-emerald-200"
-                            : "bg-slate-100 text-slate-600 border-slate-200"
-                        }`}
+                            : "bg-slate-100 text-slate-600 border-slate-200")
+                        }
                       >
                         {entity.status === "active" ? "Active" : "Inactive"}
                       </span>
+                      {type === "supplier" && entity.folderUrl ? (
+                        <a
+                          href={externalHref(entity.folderUrl)}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          onClick={(event) => event.stopPropagation()}
+                          aria-label={"Open folder for " + entity.name}
+                          title="Open folder / sheet"
+                          className="inline-flex items-center gap-1 text-slate-400 hover:text-[#0066cc]"
+                        >
+                          <ExternalLink size={13} />
+                        </a>
+                      ) : null}
                     </div>
                     <p className="text-xs text-slate-500 mt-1 truncate">
-                      {entity.contactPerson ? `${entity.contactPerson} · ` : ""}
+                      {entity.contactPerson ? entity.contactPerson + " · " : ""}
                       {entity.email || "No email"} · {entity.whatsapp || "No WhatsApp"}
                     </p>
                     {entity.tags.length > 0 ? (
@@ -286,46 +417,96 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
                     ) : null}
                   </div>
 
-                  <div className="lg:text-right shrink-0">
-                    {type === "client" || type === "supplier" ? (
-                      <>
+                  {type === "client" ? (
+                    <div className="lg:text-right shrink-0 flex items-center gap-5">
+                      <div className="text-left lg:text-right">
                         <p className="text-[10px] uppercase tracking-wider text-slate-400">
-                          {openLabel}
+                          Total Revenue
+                        </p>
+                        <p className="text-sm font-semibold text-slate-900 tabular-nums">
+                          {formatHkd(total)}
+                        </p>
+                      </div>
+                      <div className="text-left lg:text-right">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                          Open AR
                         </p>
                         <p className="text-sm font-semibold text-slate-900 tabular-nums">
                           {formatHkd(open)}
                         </p>
-                      </>
-                    ) : (
-                      <>
-                        {monthlyPayout > 0 ? (
-                          <p className="text-sm font-semibold text-slate-900 tabular-nums">
-                            {formatHkd(monthlyPayout)}
-                            <span className="text-xs font-normal text-slate-500"> / month</span>
-                          </p>
-                        ) : (
-                          <p className="text-sm text-slate-400">No monthly amount</p>
-                        )}
-                        {entity.payoutDetails ? (
-                          <p className="text-[10px] uppercase tracking-wider text-slate-400 mt-0.5">
-                            {entity.payoutDetails.method.replace("_", " ")}
-                            {entity.payoutDetails.payoutDayOfMonth
-                              ? ` · day ${entity.payoutDetails.payoutDayOfMonth}`
-                              : ""}
-                          </p>
-                        ) : null}
-                      </>
-                    )}
-                  </div>
+                      </div>
+                    </div>
+                  ) : type === "supplier" ? (
+                    <div className="lg:text-right shrink-0 flex flex-wrap items-center gap-5">
+                      <div className="text-left lg:text-right">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                          Total Spend
+                        </p>
+                        <p className="text-sm font-semibold text-slate-900 tabular-nums">
+                          {formatHkd(total)}
+                        </p>
+                      </div>
+                      <div className="text-left lg:text-right">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                          Open AP
+                        </p>
+                        <p className="text-sm font-semibold text-slate-900 tabular-nums">
+                          {formatHkd(open)}
+                        </p>
+                      </div>
+                      <div className="text-left lg:text-right">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                          Next Due Date
+                        </p>
+                        <p className="text-sm font-semibold text-slate-900 tabular-nums">
+                          {due ? formatDay(due) : "—"}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="lg:text-right shrink-0">
+                      {monthlyPayout > 0 ? (
+                        <p className="text-sm font-semibold text-slate-900 tabular-nums">
+                          {formatHkd(monthlyPayout)}
+                          <span className="text-xs font-normal text-slate-500"> / month</span>
+                        </p>
+                      ) : (
+                        <p className="text-sm text-slate-400">No monthly amount</p>
+                      )}
+                      {entity.payoutDetails ? (
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400 mt-0.5">
+                          {payoutMethodLabels[entity.payoutDetails.method]}
+                          {entity.payoutDetails.payoutDayOfMonth
+                            ? " · day " + entity.payoutDetails.payoutDayOfMonth
+                            : ""}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div
+                    className="flex items-center gap-1 shrink-0"
+                    onClick={(event) => event.stopPropagation()}
+                  >
                     {type === "client" ? (
                       <button
                         type="button"
-                        onClick={() => pullIntoSalesPool(entity)}
+                        onClick={() => setPoolPickerEntity(entity)}
                         className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-[#0066cc]/30 text-[#0066cc] hover:bg-[#0066cc]/5"
                       >
                         Sales Pool
+                      </button>
+                    ) : null}
+                    {clickableRow ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNotice(null);
+                          setDrawerId(entity.id);
+                        }}
+                        className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 text-slate-600 hover:border-slate-400"
+                      >
+                        View
                       </button>
                     ) : null}
                     {type === "staff" ? (
@@ -348,7 +529,7 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
                     ) : null}
                     <button
                       type="button"
-                      aria-label={`Edit ${entity.name}`}
+                      aria-label={"Edit " + entity.name}
                       onClick={() => {
                         setEditing(entity);
                         setDialogOpen(true);
@@ -359,7 +540,7 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
                     </button>
                     <button
                       type="button"
-                      aria-label={`Remove ${entity.name}`}
+                      aria-label={"Remove " + entity.name}
                       onClick={() => removeEntity(entity.id)}
                       className="p-2 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                     >
@@ -397,6 +578,28 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
           month={currentMonth}
           onClose={() => setPayslipEntity(null)}
         />
+      ) : null}
+
+      {poolPickerEntity ? (
+        <SalesPoolPickerModal
+          client={poolPickerEntity}
+          onClose={() => setPoolPickerEntity(null)}
+          onAdded={(campaignName) => {
+            setNotice(poolPickerEntity.name + " added to " + campaignName + ".");
+          }}
+        />
+      ) : null}
+
+      {drawerEntity ? (
+        <EntityDetailDrawer
+          entity={drawerEntity}
+          type={type}
+          onClose={() => setDrawerId(null)}
+        />
+      ) : null}
+
+      {importOpen ? (
+        <SmartImportDialog kind={type} onClose={() => setImportOpen(false)} />
       ) : null}
     </div>
   );

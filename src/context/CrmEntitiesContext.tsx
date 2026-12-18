@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -13,7 +14,12 @@ import { CRM_ENTITIES_KEY } from "@/lib/localData";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { createWorkspaceRepo } from "@/services/supabaseRepo";
 import { reportSyncIssue, useActiveWorkspaceId } from "@/lib/workspaceStore";
-import type { CrmEntity, CrmEntityType, PayoutDetails } from "@/types";
+import type {
+  CrmEntity,
+  CrmEntityType,
+  PayoutDetails,
+  StaffProfileDetails,
+} from "@/types";
 
 const STORAGE_KEY = CRM_ENTITIES_KEY;
 
@@ -33,6 +39,10 @@ export interface NewCrmEntityInput {
   tags?: string[];
   notes?: string;
   payoutDetails?: PayoutDetails;
+  category?: string;
+  folderUrl?: string;
+  historicalAmountHkd?: number;
+  staffProfile?: StaffProfileDetails;
 }
 
 interface CrmEntitiesContextValue {
@@ -135,6 +145,10 @@ export const CrmEntitiesProvider = ({ children }: { children: ReactNode }) => {
     isSupabaseConfigured ? [] : loadEntities,
   );
   const { kols } = useKol();
+  // Records handed out in the same tick but not yet flushed into `entities`.
+  // A bulk import calls addEntity many times before React re-renders, so the
+  // next id has to be computed against these pending rows too.
+  const pendingCreated = useRef<CrmEntity[]>([]);
   const activeWorkspaceId = useActiveWorkspaceId();
   const repo = useMemo(
     () =>
@@ -143,6 +157,11 @@ export const CrmEntitiesProvider = ({ children }: { children: ReactNode }) => {
         : null,
     [activeWorkspaceId],
   );
+
+  // The pending rows are now in state — the next tick starts from state.
+  useEffect(() => {
+    pendingCreated.current = [];
+  }, [entities]);
 
   // Persist every change. The depot is the marketer's working copy; the
   // sheet sync is a separate axis and does not own these records.
@@ -187,7 +206,7 @@ export const CrmEntitiesProvider = ({ children }: { children: ReactNode }) => {
     (input: NewCrmEntityInput): CrmEntity => {
       const now = new Date().toISOString();
       const created: CrmEntity = {
-        id: nextEntityId(entities, input.type),
+        id: nextEntityId([...entities, ...pendingCreated.current], input.type),
         type: input.type,
         name: input.name.trim(),
         contactPerson: input.contactPerson?.trim() || undefined,
@@ -197,9 +216,14 @@ export const CrmEntitiesProvider = ({ children }: { children: ReactNode }) => {
         tags: input.tags ?? [],
         notes: input.notes?.trim() || undefined,
         payoutDetails: input.payoutDetails,
+        category: input.category?.trim() || undefined,
+        folderUrl: input.folderUrl?.trim() || undefined,
+        historicalAmountHkd: input.historicalAmountHkd,
+        staffProfile: input.staffProfile,
         createdAt: now,
         updatedAt: now,
       };
+      pendingCreated.current = [...pendingCreated.current, created];
       setEntities((prev) => [...prev, created]);
       if (repo) {
         void repo.saveEntity(created).catch((err: unknown) => {
