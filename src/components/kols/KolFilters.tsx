@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Search, SlidersHorizontal, UserPlus } from "lucide-react";
 import AddKolDialog from "@/components/kols/AddKolDialog";
-import type { KolTier, Platform } from "@/types";
+import type { Kol, KolTier, Platform } from "@/types";
 
 export const ALL_PLATFORMS: readonly (Platform | "All")[] = [
   "All",
   "Instagram",
+  "Facebook",
+  "Threads",
   "TikTok",
   "Xiaohongshu",
   "YouTube",
@@ -30,6 +32,11 @@ interface KolFiltersProps {
   onNicheChange: (n: string) => void;
   tier: KolTier | "All";
   onTierChange: (t: KolTier | "All") => void;
+  lists: readonly string[];
+  list: string;
+  onListChange: (l: string) => void;
+  /** Opens the record quick-add matched, when the handle already exists. */
+  onOpenExisting?: (kol: Kol) => void;
 }
 
 const KolFilters = ({
@@ -42,6 +49,10 @@ const KolFilters = ({
   onNicheChange,
   tier,
   onTierChange,
+  lists,
+  list,
+  onListChange,
+  onOpenExisting,
 }: KolFiltersProps) => {
   // The advanced rows (platform / tier / niche) can be folded away.
   const [advancedOpen, setAdvancedOpen] = useState(true);
@@ -132,6 +143,30 @@ const KolFilters = ({
             })}
           </div>
 
+          {lists.length > 0 ? (
+            <div className="flex flex-wrap gap-2 items-center">
+              <span className="text-xs font-semibold text-slate-500 uppercase mr-1">List:</span>
+              {["All", ...lists].map((entry) => {
+                const active = list === entry;
+                return (
+                  <button
+                    key={entry}
+                    type="button"
+                    onClick={() => onListChange(entry)}
+                    className={
+                      "px-3 py-1.5 text-sm font-medium rounded-full border transition-colors " +
+                      (active
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50")
+                    }
+                  >
+                    {entry}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap gap-2 items-center">
             <span className="text-xs font-semibold text-slate-500 uppercase mr-1">Niche:</span>
             {["All", ...niches].map((n) => {
@@ -155,7 +190,9 @@ const KolFilters = ({
         </>
       ) : null}
 
-      {addOpen ? <AddKolDialog onClose={() => setAddOpen(false)} /> : null}
+      {addOpen ? (
+        <AddKolDialog onClose={() => setAddOpen(false)} onOpenExisting={onOpenExisting} />
+      ) : null}
     </div>
   );
 };

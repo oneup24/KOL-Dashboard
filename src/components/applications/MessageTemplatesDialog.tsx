@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { Eye, MessageSquare, RefreshCw, Save, X } from "lucide-react";
+import { Eye, MessageSquare, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { useMessageTemplates } from "@/components/shared/MessageTemplatesProvider";
 import { MESSAGE_VARIABLES, renderTemplate } from "@/data/messageTemplates";
-import type { MessageTemplate } from "@/types";
+import type { MessageChannel, MessageScope } from "@/types";
 
 interface MessageTemplatesDialogProps {
   onClose: () => void;
@@ -19,31 +19,35 @@ const SAMPLE_VARS: Record<string, string> = {
   niche: "Fashion, Lifestyle",
   campaign_name: "Summer Collection Launch",
   campaign_code: "SUM",
-  requirements: "• Tag @fxcreations\n• Use #AGSSummer",
+  requirements: "• Tag us in the caption\n• Use #SummerCollection",
   deliverables: "- 1× Reel on Instagram (60–90s)\n- 3× Story on Instagram",
-  mandatory_tags: "#AGSSummer",
-  disclosure: "#廣告 Advertisement",
+  mandatory_tags: "#SummerCollection",
+  disclosure: "#Advertisement",
   post_start: "2026-10-15",
   post_end: "2026-11-15",
   application_deadline: "2026-10-20",
-  brief_url: "https://drive.google.com/fx/summer-collection-2026-brief",
-  product_name: "AGS Pro Backpack — Sand",
-  product_url: "https://fxcreations.com/products/ags-pro-backpack-sand",
-  variant: "AGS Pro — Sand",
-  promo_code: "FX-SUM-001",
+  brief_url: "https://drive.google.com/summer-collection-2026-brief",
+  product_name: "Pro Backpack — Sand",
+  product_url: "https://example.com/products/pro-backpack-sand",
+  variant: "Pro Backpack — Sand",
+  promo_code: "SUM-001",
   discount: "10%",
-  store_name: "FX Creations Causeway Bay",
-  store_address: "Shop 218, 2/F, Hysan Place, 500 Hennessy Road, Causeway Bay, Hong Kong",
+  store_name: "Flagship — Causeway Bay",
+  store_address: "Shop 218, 2/F, Hysan Place, Causeway Bay, Hong Kong",
   store_hours: "11:00 – 22:00",
   store_phone: "+852 2882 1218",
   ref: "APP-20261023-4F2A",
   manager_name: "Alice Wong",
   today: "2026-10-23",
-  stage_note: "You're approved! We're preparing your product for collection now.",
+  stage_note: "You are approved. We are preparing your product now.",
+  confirm_link: "https://example.com/KOL-Dashboard/#/confirm/cfm-sample",
 };
 
-const scopeLabels: Record<MessageTemplate["scope"], string> = {
+const scopeLabels: Record<MessageScope, string> = {
   sales_prepare: "Store prep",
+  kol_invite_paid: "Invite — paid",
+  kol_invite_seeding: "Invite — seeding",
+  kol_confirm_logistics: "Confirm delivery",
   kol_approved: "KOL approved",
   kol_pickup: "KOL pickup",
   kol_brief: "KOL brief",
@@ -51,12 +55,32 @@ const scopeLabels: Record<MessageTemplate["scope"], string> = {
   kol_reminder: "KOL reminder",
 };
 
+const SCOPE_OPTIONS: MessageScope[] = [
+  "kol_invite_paid",
+  "kol_invite_seeding",
+  "kol_confirm_logistics",
+  "kol_approved",
+  "kol_pickup",
+  "kol_brief",
+  "kol_reminder",
+  "kol_denied",
+  "sales_prepare",
+];
+
+const CHANNEL_OPTIONS: MessageChannel[] = ["whatsapp", "messenger", "email", "copy"];
+
 const MessageTemplatesDialog = ({ onClose }: MessageTemplatesDialogProps) => {
-  const { templates, updateTemplateBody, resetTemplates } = useMessageTemplates();
+  const { templates, updateTemplateBody, addTemplate, deleteTemplate, resetTemplates } =
+    useMessageTemplates();
   const [selectedId, setSelectedId] = useState<string>(templates[0]?.id ?? "");
   const [draft, setDraft] = useState<string>("");
   const [preview, setPreview] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newScope, setNewScope] = useState<MessageScope>("kol_invite_paid");
+  const [newChannel, setNewChannel] = useState<MessageChannel>("whatsapp");
+  const [newBody, setNewBody] = useState("");
   const uid = useId();
 
   const selected = useMemo(
@@ -113,6 +137,31 @@ const MessageTemplatesDialog = ({ onClose }: MessageTemplatesDialogProps) => {
     setTimeout(() => setSaved(false), 1500);
   };
 
+  const handleCreate = () => {
+    if (!newName.trim() || !newBody.trim()) return;
+    const created = addTemplate({
+      name: newName,
+      scope: newScope,
+      channel: newChannel,
+      body: newBody,
+    });
+    setSelectedId(created.id);
+    setCreating(false);
+    setNewName("");
+    setNewBody("");
+    setDraft("");
+    setPreview(null);
+  };
+
+  const insertVariable = (key: string) => {
+    if (creating) {
+      setNewBody(newBody + (newBody ? "\n" : "") + "{{" + key + "}}");
+      return;
+    }
+    setDraft(body + "\n{{" + key + "}}");
+    setPreview(null);
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
       {/*
@@ -122,19 +171,19 @@ const MessageTemplatesDialog = ({ onClose }: MessageTemplatesDialogProps) => {
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby={`${uid}-title`}
+        aria-labelledby={uid + "-title"}
         className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between flex-shrink-0">
           <div>
             <h3
-              id={`${uid}-title`}
+              id={uid + "-title"}
               className="text-lg font-bold text-slate-800 flex items-center gap-2"
             >
               <MessageSquare size={18} /> Message templates
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Edit the copy sent to KOLs. Changes live in this session — there is no backend.
+              Templates auto-fill campaign &amp; KOL variables and persist locally.
             </p>
           </div>
           <button
@@ -154,52 +203,176 @@ const MessageTemplatesDialog = ({ onClose }: MessageTemplatesDialogProps) => {
             </p>
             <ul className="space-y-1">
               {templates.map((t) => (
-                <li key={t.id}>
+                <li key={t.id} className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedId(t.id);
                       setDraft("");
                       setPreview(null);
+                      setCreating(false);
                     }}
-                    className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
-                      selected?.id === t.id
+                    className={
+                      "flex-1 min-w-0 text-left px-3 py-2 rounded-lg text-sm transition-colors " +
+                      (selected?.id === t.id && !creating
                         ? "bg-slate-900 text-white"
-                        : "text-slate-600 hover:bg-slate-100"
-                    }`}
+                        : "text-slate-600 hover:bg-slate-100")
+                    }
                   >
                     <span className="block font-medium truncate">{t.name}</span>
                     <span
-                      className={`block text-[10px] uppercase tracking-wider mt-0.5 ${
-                        selected?.id === t.id ? "text-slate-300" : "text-slate-400"
-                      }`}
+                      className={
+                        "block text-[10px] uppercase tracking-wider mt-0.5 " +
+                        (selected?.id === t.id && !creating
+                          ? "text-slate-300"
+                          : "text-slate-400")
+                      }
                     >
                       {scopeLabels[t.scope]} · {t.channel}
                     </span>
                   </button>
+                  {t.isDefault ? null : (
+                    <button
+                      type="button"
+                      aria-label={"Delete " + t.name}
+                      onClick={() => {
+                        if (window.confirm("Delete this custom template?")) {
+                          deleteTemplate(t.id);
+                          if (selectedId === t.id) setSelectedId("");
+                        }
+                      }}
+                      className="p-1.5 rounded-md text-slate-300 hover:text-rose-600 hover:bg-rose-50 flex-shrink-0"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCreating(true);
+                setPreview(null);
+                setDraft("");
+              }}
+              className="mt-3 inline-flex items-center gap-1.5 px-3 py-2 w-full justify-center bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-medium hover:bg-slate-50"
+            >
+              <Plus size={13} /> New template
+            </button>
+
             <button
               type="button"
               onClick={resetTemplates}
-              className="mt-4 inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800"
+              className="mt-3 inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800"
             >
               <RefreshCw size={12} /> Restore shipped copy
             </button>
           </div>
 
           <div>
-            {selected ? (
+            {creating ? (
+              <>
+                <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-2">
+                  New template
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+                  <div className="sm:col-span-3">
+                    <label
+                      htmlFor={uid + "-new-name"}
+                      className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1"
+                    >
+                      Name
+                    </label>
+                    <input
+                      id={uid + "-new-name"}
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      placeholder="Retainer renewal — Q1"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor={uid + "-new-scope"}
+                      className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1"
+                    >
+                      Stage
+                    </label>
+                    <select
+                      id={uid + "-new-scope"}
+                      value={newScope}
+                      onChange={(e) => setNewScope(e.target.value as MessageScope)}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none"
+                    >
+                      {SCOPE_OPTIONS.map((scope) => (
+                        <option key={scope} value={scope}>
+                          {scopeLabels[scope]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor={uid + "-new-channel"}
+                      className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1"
+                    >
+                      Channel
+                    </label>
+                    <select
+                      id={uid + "-new-channel"}
+                      value={newChannel}
+                      onChange={(e) => setNewChannel(e.target.value as MessageChannel)}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none"
+                    >
+                      {CHANNEL_OPTIONS.map((channel) => (
+                        <option key={channel} value={channel}>
+                          {channel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <textarea
+                  rows={12}
+                  value={newBody}
+                  onChange={(e) => setNewBody(e.target.value)}
+                  placeholder="Hi {{kol_name}} …"
+                  className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-700 focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none resize-y leading-relaxed"
+                />
+                <div className="flex flex-wrap items-center gap-2 mt-3">
+                  <button
+                    type="button"
+                    onClick={handleCreate}
+                    disabled={!newName.trim() || !newBody.trim()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 text-white rounded-lg text-xs font-medium hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    <Plus size={14} /> Create template
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreating(false);
+                      setNewName("");
+                      setNewBody("");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-medium hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            ) : selected ? (
               <>
                 <label
-                  htmlFor={`${uid}-body`}
+                  htmlFor={uid + "-body"}
                   className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-2"
                 >
                   Body — {selected.name}
                 </label>
                 <textarea
-                  id={`${uid}-body`}
+                  id={uid + "-body"}
                   rows={16}
                   value={body}
                   onChange={(e) => {
@@ -236,7 +409,11 @@ const MessageTemplatesDialog = ({ onClose }: MessageTemplatesDialogProps) => {
                   </div>
                 ) : null}
               </>
-            ) : null}
+            ) : (
+              <p className="text-sm text-slate-500">
+                Select a template, or create one for this client.
+              </p>
+            )}
           </div>
 
           <div>
@@ -252,10 +429,7 @@ const MessageTemplatesDialog = ({ onClose }: MessageTemplatesDialogProps) => {
                       <li key={v.key}>
                         <button
                           type="button"
-                          onClick={() => {
-                            setDraft(`${body}\n{{${v.key}}}`);
-                            setPreview(null);
-                          }}
+                          onClick={() => insertVariable(v.key)}
                           className="w-full text-left hover:bg-slate-50 rounded px-1.5 py-1 transition-colors"
                         >
                           <span className="block font-mono text-[11px] text-slate-700">

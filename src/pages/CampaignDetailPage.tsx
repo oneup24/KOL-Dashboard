@@ -1,16 +1,20 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
+  MessageSquare,
   Target,
   TrendingUp,
+  UserPlus,
   Users,
 } from "lucide-react";
+import MessageTemplatesDialog from "@/components/applications/MessageTemplatesDialog";
 import CampaignAlertBar from "@/components/campaigns/CampaignAlertBar";
 import CampaignBoard from "@/components/campaigns/CampaignBoard";
 import CampaignFunnelStrip from "@/components/campaigns/CampaignFunnelStrip";
+import InviteKolDialog from "@/components/campaigns/InviteKolDialog";
 import PageHeader from "@/components/shared/PageHeader";
 import SectionCard from "@/components/shared/SectionCard";
 import StatCard from "@/components/shared/StatCard";
@@ -24,6 +28,8 @@ const CampaignDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const { getById } = useCampaigns();
   const { applications } = useApplications();
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   const campaignId = Number(id);
   const campaign = Number.isFinite(campaignId) ? getById(campaignId) : undefined;
@@ -117,6 +123,20 @@ const CampaignDetailPage = () => {
         actions={
           <>
             <StatusBadge status={campaign.status} />
+            <button
+              type="button"
+              onClick={() => setInviteOpen(true)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800"
+            >
+              <UserPlus size={14} /> Invite KOLs
+            </button>
+            <button
+              type="button"
+              onClick={() => setTemplatesOpen(true)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50"
+            >
+              <MessageSquare size={14} /> Templates
+            </button>
             <a
               href={`#/c/${campaign.slug}`}
               target="_blank"
@@ -148,6 +168,11 @@ const CampaignDetailPage = () => {
         </div>
         <CampaignBoard campaign={campaign} />
       </div>
+
+      {inviteOpen ? (
+        <InviteKolDialog campaignId={campaign.id} onClose={() => setInviteOpen(false)} />
+      ) : null}
+      {templatesOpen ? <MessageTemplatesDialog onClose={() => setTemplatesOpen(false)} /> : null}
     </div>
   );
 };

@@ -1,35 +1,51 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { UserPlus, X } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { AlertTriangle, ExternalLink, UserPlus, X } from "lucide-react";
+import { useApplications } from "@/context/ApplicationsContext";
+import { useCampaigns } from "@/context/CampaignsContext";
 import { useKol } from "@/context/KolContext";
 import { parseFollowerCount } from "@/data/seedKols";
-import type { KolSource, KolTier, Platform } from "@/types";
+import { parseKolSourceInput } from "@/utils/kolUrl";
+import type { Kol, KolTier, OutreachTier, Platform } from "@/types";
 
 interface AddKolDialogProps {
   onClose: () => void;
+  /** Opens the record that quick-add matched, instead of creating a second one. */
+  onOpenExisting?: (kol: Kol) => void;
 }
 
-const platformOptions: Platform[] = ["Instagram", "TikTok", "Xiaohongshu", "YouTube"];
-const tierOptions: KolTier[] = ["Nano", "Micro", "Mid", "Macro", "Mega"];
-const sourceOptions: { value: KolSource; label: string }[] = [
-  { value: "inbound", label: "Inbound" },
-  { value: "referral", label: "Referral" },
-  { value: "fb_group", label: "FB group" },
-  { value: "event", label: "Event" },
-  { value: "other", label: "Other" },
+const platformOptions: Platform[] = [
+  "Instagram",
+  "Facebook",
+  "Threads",
+  "TikTok",
+  "Xiaohongshu",
+  "YouTube",
 ];
+const tierOptions: KolTier[] = ["Nano", "Micro", "Mid", "Macro", "Mega"];
+
+/** The lists a retainer agency actually sorts creators into. */
+const LIST_PRESETS = ["Retainer", "Paid KOL", "Seeding KOC"];
 
 /**
- * Compact "Add KOL" modal — creates a CRM record from the fields
- * `NewKolInput` needs. The new KOL shows up in the grid straight away.
+ * Quick-add a creator from whatever was copied out of the social app.
+ *
+ * Paste a profile link and the platform, handle and profile URL fill in. If
+ * the handle already exists the dialog says so before anything is written —
+ * the cockpit must never leave two CRM rows for one person.
  */
-const AddKolDialog = ({ onClose }: AddKolDialogProps) => {
-  const { addKol } = useKol();
+const AddKolDialog = ({ onClose, onOpenExisting }: AddKolDialogProps) => {
+  const { addKol, findByHandle } = useKol();
+  const { campaigns } = useCampaigns();
+  const { inviteKolToCampaign } = useApplications();
   const uid = useId();
   const [error, setError] = useState<string | null>(null);
+  const [source, setSource] = useState("");
+  const [customList, setCustomList] = useState("");
   const [form, setForm] = useState({
     name: "",
     handle: "",
     platform: "Instagram" as Platform,
+    profileUrl: "",
     followers: "",
     whatsapp: "",
     email: "",
@@ -37,8 +53,11 @@ const AddKolDialog = ({ onClose }: AddKolDialogProps) => {
     region: "HK",
     tier: "Micro" as KolTier,
     rateCard: "$0",
-    source: "inbound" as KolSource,
     notes: "",
+    lists: [] as string[],
+    shippingAddress: "",
+    campaignId: "",
+    outreachTier: "paid" as OutreachTier,
   });
 
   const update = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
@@ -53,13 +72,59 @@ const AddKolDialog = ({ onClose }: AddKolDialogProps) => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
+  /** Paste handling: one field feeds platform, handle and profile URL. */
+  const handleSourceChange = (value: string) => {
+    setSource(value);
+    const parsed = parseKolSourceInput(value);
+    setForm((prev) => ({
+      ...prev,
+      platform: parsed.platform ?? prev.platform,
+      handle: parsed.handle || prev.handle,
+      profileUrl: parsed.profileUrl ?? prev.profileUrl,
+    }));
+  };
+
+  const existing = form.handle.trim() ? findByHandle(form.handle) : undefined;
+
+  const campaignOptions = useMemo(
+    () =>
+      campaigns.filter(
+        (campaign) => campaign.status === "Active" || campaign.status === "Planning",
+      ),
+    [campaigns],
+  );
+
+  const toggleList = (value: string) => {
+    setForm((prev) => ({
+      ...prev,
+      lists: prev.lists.includes(value)
+        ? prev.lists.filter((entry) => entry !== value)
+        : [...prev.lists, value],
+    }));
+  };
+
+  const addCustomList = () => {
+    const value = customList.trim();
+    if (!value) return;
+    setForm((prev) => ({
+      ...prev,
+      lists: prev.lists.includes(value) ? prev.lists : [...prev.lists, value],
+    }));
+    setCustomList("");
+  };
+
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!form.name.trim() || !form.handle.trim()) {
       setError("Name and social handle are required.");
       return;
     }
-    addKol({
+    if (existing) {
+      setError("This handle is already in the CRM. Open the existing profile instead.");
+      return;
+    }
+
+    const created = addKol({
       name: form.name.trim(),
       handle: form.handle.trim(),
       platform: form.platform,
@@ -70,15 +135,29 @@ const AddKolDialog = ({ onClose }: AddKolDialogProps) => {
       email: form.email.trim(),
       niches: form.niches
         .split(",")
-        .map((n) => n.trim())
+        .map((entry) => entry.trim())
         .filter(Boolean),
       region: form.region.trim(),
       tier: form.tier,
       rateCard: form.rateCard.trim() || "$0",
-      source: form.source,
       status: "active",
       notes: form.notes.trim() || undefined,
+      profileUrl: form.profileUrl.trim() || undefined,
+      shippingAddress: form.shippingAddress.trim() || undefined,
+      lists: form.lists.length > 0 ? form.lists : undefined,
     });
+
+    if (form.campaignId) {
+      inviteKolToCampaign({
+        campaignId: Number(form.campaignId),
+        kolId: created.id,
+        outreachTier: form.outreachTier,
+        // The KOL context has not re-rendered yet, so pass the record we just
+        // made — without it the invitation goes out with no promo code.
+        kol: created,
+      });
+    }
+
     onClose();
   };
 
@@ -87,11 +166,11 @@ const AddKolDialog = ({ onClose }: AddKolDialogProps) => {
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby={`${uid}-title`}
+        aria-labelledby={uid + "-title"}
         className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between flex-shrink-0">
-          <h3 id={`${uid}-title`} className="text-lg font-bold text-slate-800 flex items-center gap-2">
+          <h3 id={uid + "-title"} className="text-lg font-bold text-slate-800 flex items-center gap-2">
             <UserPlus size={18} /> Add KOL
           </h3>
           <button
@@ -104,134 +183,203 @@ const AddKolDialog = ({ onClose }: AddKolDialogProps) => {
           </button>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="flex-1 min-h-0 flex flex-col"
-        >
-          <div className="flex-1 overflow-auto scrollbar-thin p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field
-              id={`${uid}-name`}
-              label="Name"
-              required
-              value={form.name}
-              onChange={(v) => update("name", v)}
-              placeholder="Jane Wong"
-            />
-            <Field
-              id={`${uid}-handle`}
-              label="Handle"
-              required
-              value={form.handle}
-              onChange={(v) => update("handle", v)}
-              placeholder="jane.shoots"
-            />
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 overflow-auto scrollbar-thin p-6 space-y-5">
             <div>
-              <Label htmlFor={`${uid}-platform`}>Platform</Label>
-              <select
-                id={`${uid}-platform`}
-                value={form.platform}
-                onChange={(e) => update("platform", e.target.value as Platform)}
+              <Label htmlFor={uid + "-source"} hint="Fills platform, handle and link">
+                Paste profile URL or @handle
+              </Label>
+              <input
+                id={uid + "-source"}
+                value={source}
+                onChange={(e) => handleSourceChange(e.target.value)}
+                placeholder="https://www.instagram.com/nataliepang720/ or @nataliepang720"
                 className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
-              >
-                {platformOptions.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <Field
-              id={`${uid}-followers`}
-              label="Followers"
-              value={form.followers}
-              onChange={(v) => update("followers", v)}
-              placeholder="25K"
-            />
-            <Field
-              id={`${uid}-whatsapp`}
-              label="WhatsApp"
-              value={form.whatsapp}
-              onChange={(v) => update("whatsapp", v)}
-              placeholder="+852 9123 4567"
-            />
-            <Field
-              id={`${uid}-email`}
-              label="Email"
-              type="email"
-              value={form.email}
-              onChange={(v) => update("email", v)}
-              placeholder="jane@example.com"
-            />
-            <Field
-              id={`${uid}-niches`}
-              label="Niches"
-              hint="Comma separated"
-              value={form.niches}
-              onChange={(v) => update("niches", v)}
-              placeholder="Fashion, Lifestyle"
-            />
-            <Field
-              id={`${uid}-region`}
-              label="Region"
-              value={form.region}
-              onChange={(v) => update("region", v)}
-              placeholder="HK"
-            />
-            <div>
-              <Label htmlFor={`${uid}-tier`}>Tier</Label>
-              <select
-                id={`${uid}-tier`}
-                value={form.tier}
-                onChange={(e) => update("tier", e.target.value as KolTier)}
-                className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
-              >
-                {tierOptions.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <Field
-              id={`${uid}-rate`}
-              label="Rate card"
-              value={form.rateCard}
-              onChange={(v) => update("rateCard", v)}
-              placeholder="$1,200"
-            />
-            <div>
-              <Label htmlFor={`${uid}-source`}>Source</Label>
-              <select
-                id={`${uid}-source`}
-                value={form.source}
-                onChange={(e) => update("source", e.target.value as KolSource)}
-                className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
-              >
-                {sourceOptions.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-2">
-              <Label htmlFor={`${uid}-notes`}>Notes</Label>
-              <textarea
-                id={`${uid}-notes`}
-                rows={3}
-                value={form.notes}
-                onChange={(e) => update("notes", e.target.value)}
-                placeholder="Availability, locations, rates, anything worth remembering."
-                className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none resize-none"
               />
+            </div>
+
+            {existing ? (
+              <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5">
+                <AlertTriangle size={15} className="text-amber-600 mt-0.5 flex-shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-amber-800">
+                    Already in CRM: {existing.name} ({existing.handle})
+                  </p>
+                  {onOpenExisting ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenExisting(existing);
+                        onClose();
+                      }}
+                      className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:underline"
+                    >
+                      Open existing profile <ExternalLink size={11} />
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field id={uid + "-name"} label="Name" required value={form.name} onChange={(v) => update("name", v)} placeholder="Jane Wong" />
+              <Field id={uid + "-handle"} label="Handle" required value={form.handle} onChange={(v) => update("handle", v)} placeholder="jane.shoots" />
+              <div>
+                <Label htmlFor={uid + "-platform"}>Platform</Label>
+                <select
+                  id={uid + "-platform"}
+                  value={form.platform}
+                  onChange={(e) => update("platform", e.target.value as Platform)}
+                  className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+                >
+                  {platformOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Field id={uid + "-followers"} label="Followers" value={form.followers} onChange={(v) => update("followers", v)} placeholder="25K" />
+              <Field id={uid + "-whatsapp"} label="WhatsApp" value={form.whatsapp} onChange={(v) => update("whatsapp", v)} placeholder="+852 9123 4567" />
+              <Field id={uid + "-email"} label="Email" type="email" value={form.email} onChange={(v) => update("email", v)} placeholder="jane@example.com" />
+              <Field id={uid + "-rate"} label="Rate card" value={form.rateCard} onChange={(v) => update("rateCard", v)} placeholder="$1,200" />
+              <div>
+                <Label htmlFor={uid + "-tier"}>Tier</Label>
+                <select
+                  id={uid + "-tier"}
+                  value={form.tier}
+                  onChange={(e) => update("tier", e.target.value as KolTier)}
+                  className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+                >
+                  {tierOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <Field id={uid + "-address"} label="Shipping address" hint="Reused to prefill the KOL magic link" value={form.shippingAddress} onChange={(v) => update("shippingAddress", v)} placeholder="Flat / building, street, district" />
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor={uid + "-lists"}>Lists</Label>
+              <div className="flex flex-wrap gap-2">
+                {LIST_PRESETS.map((preset) => {
+                  const active = form.lists.includes(preset);
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => toggleList(preset)}
+                      aria-pressed={active}
+                      className={
+                        "px-3 py-1.5 text-sm font-medium rounded-full border transition-colors " +
+                        (active
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50")
+                      }
+                    >
+                      {preset}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex gap-2 mt-2">
+                <input
+                  id={uid + "-lists"}
+                  value={customList}
+                  onChange={(e) => setCustomList(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addCustomList();
+                    }
+                  }}
+                  placeholder="Add a custom list..."
+                  className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={addCustomList}
+                  className="px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50"
+                >
+                  Add
+                </button>
+              </div>
+              {form.lists.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {form.lists.map((entry) => (
+                    <span
+                      key={entry}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded-full bg-slate-100 text-slate-600"
+                    >
+                      {entry}
+                      <button
+                        type="button"
+                        aria-label={"Remove " + entry}
+                        onClick={() => toggleList(entry)}
+                        className="text-slate-400 hover:text-rose-600"
+                      >
+                        <X size={10} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3">
+              <div>
+                <Label htmlFor={uid + "-campaign"} hint="Optional">
+                  Also invite to campaign
+                </Label>
+                <select
+                  id={uid + "-campaign"}
+                  value={form.campaignId}
+                  onChange={(e) => update("campaignId", e.target.value)}
+                  className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none"
+                >
+                  <option value="">None</option>
+                  {campaignOptions.map((campaign) => (
+                    <option key={campaign.id} value={String(campaign.id)}>
+                      {campaign.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {form.campaignId ? (
+                <div>
+                  <p className="text-xs font-semibold text-slate-600 mb-1.5">Outreach</p>
+                  <div className="flex gap-2">
+                    {(["paid", "seeding"] as OutreachTier[]).map((tier) => (
+                      <button
+                        key={tier}
+                        type="button"
+                        onClick={() => update("outreachTier", tier)}
+                        aria-pressed={form.outreachTier === tier}
+                        className={
+                          "flex-1 px-3 py-2 rounded-lg text-xs font-medium border transition-colors " +
+                          (form.outreachTier === tier
+                            ? "bg-white border-slate-900 text-slate-900 ring-1 ring-slate-900"
+                            : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50")
+                        }
+                      >
+                        {tier === "paid" ? "Paid KOL" : "Free KOC / Seeding"}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1.5">
+                    An invitation is created on the campaign pipeline with a magic confirm link.
+                  </p>
+                </div>
+              ) : null}
             </div>
           </div>
 
           {error ? (
-            <p
-              role="alert"
-              className="mx-6 mb-6 text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"
-            >
+            <p role="alert" className="mx-6 mb-4 text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
               {error}
             </p>
           ) : null}
@@ -246,7 +394,8 @@ const AddKolDialog = ({ onClose }: AddKolDialogProps) => {
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800"
+              disabled={Boolean(existing)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800 disabled:opacity-50"
             >
               <UserPlus size={14} /> Add KOL
             </button>

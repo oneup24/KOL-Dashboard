@@ -164,6 +164,8 @@ const PostCaptureForm = ({ application, kol, campaign }: PostCaptureFormProps) =
             >
               <option value="">Auto-detect</option>
               <option value="Instagram">Instagram</option>
+              <option value="Facebook">Facebook</option>
+              <option value="Threads">Threads</option>
               <option value="TikTok">TikTok</option>
               <option value="Xiaohongshu">Xiaohongshu</option>
               <option value="YouTube">YouTube</option>

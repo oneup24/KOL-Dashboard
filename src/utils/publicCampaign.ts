@@ -74,7 +74,14 @@ const asStringArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
 /** Every platform the app knows about — the wire payload is filtered to these. */
-const KNOWN_PLATFORMS: Platform[] = ["Instagram", "TikTok", "Xiaohongshu", "YouTube"];
+const KNOWN_PLATFORMS: Platform[] = [
+  "Instagram",
+  "Facebook",
+  "Threads",
+  "TikTok",
+  "Xiaohongshu",
+  "YouTube",
+];
 
 /** The platform list from the wire, filtered to the platforms we know. */
 const asPlatformArray = (value: unknown): Platform[] =>

@@ -1,9 +1,10 @@
-import { ExternalLink, History, Mail, MessageCircle, X } from "lucide-react";
-import { useEffect, useId } from "react";
+import { ExternalLink, History, Mail, MessageCircle, Save, X } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import PlatformBadge from "@/components/shared/PlatformBadge";
 import StatusBadge from "@/components/shared/StatusBadge";
 import { formatFollowers } from "@/data/seedKols";
 import { useCampaigns } from "@/context/CampaignsContext";
+import { useKol } from "@/context/KolContext";
 import type { Kol } from "@/types";
 
 interface KolProfileDialogProps {
@@ -21,7 +22,43 @@ const sourceLabels: Record<Kol["source"], string> = {
 
 const KolProfileDialog = ({ kol, onClose }: KolProfileDialogProps) => {
   const { getById: getCampaignById } = useCampaigns();
+  const { updateKol } = useKol();
   const uid = useId();
+  const [ops, setOps] = useState({
+    lists: (kol.lists ?? []).join(", "),
+    profileUrl: kol.profileUrl ?? "",
+    shippingAddress: kol.shippingAddress ?? "",
+    avgRevisions: String(kol.reliability?.avgRevisions ?? 0),
+  });
+  const [savedOps, setSavedOps] = useState(false);
+
+  /*
+   * Every control in this section is editable, so every one of them is in the
+   * patch — the lesson from PB-003.
+   */
+  const saveOps = () => {
+    const revisions = Number(ops.avgRevisions);
+    updateKol(kol.id, {
+      lists: ops.lists
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+      profileUrl: ops.profileUrl.trim() || undefined,
+      shippingAddress: ops.shippingAddress.trim() || undefined,
+      reliability: {
+        onTimeCount: kol.reliability?.onTimeCount ?? 0,
+        lateCount: kol.reliability?.lateCount ?? 0,
+        avgRevisions: Number.isFinite(revisions) ? revisions : 0,
+      },
+    });
+    setSavedOps(true);
+    setTimeout(() => setSavedOps(false), 1500);
+  };
+
+  const bump = (key: "onTimeCount" | "lateCount") => {
+    const current = kol.reliability ?? { onTimeCount: 0, lateCount: 0, avgRevisions: 0 };
+    updateKol(kol.id, { reliability: { ...current, [key]: current[key] + 1 } });
+  };
 
   // Escape closes the dialog.
   useEffect(() => {
@@ -124,6 +161,115 @@ const KolProfileDialog = ({ kol, onClose }: KolProfileDialogProps) => {
               }
             />
           </dl>
+
+          <div className="border border-slate-200 rounded-lg p-4">
+            <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-3">
+              CRM ops
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor={uid + "-ops-lists"}
+                  className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1"
+                >
+                  Lists
+                </label>
+                <input
+                  id={uid + "-ops-lists"}
+                  value={ops.lists}
+                  onChange={(e) => setOps((prev) => ({ ...prev, lists: e.target.value }))}
+                  placeholder="Retainer, Paid KOL"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor={uid + "-ops-profile"}
+                  className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1"
+                >
+                  Profile URL
+                </label>
+                <input
+                  id={uid + "-ops-profile"}
+                  value={ops.profileUrl}
+                  onChange={(e) => setOps((prev) => ({ ...prev, profileUrl: e.target.value }))}
+                  placeholder="https://instagram.com/handle"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor={uid + "-ops-address"}
+                  className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1"
+                >
+                  Shipping address
+                </label>
+                <input
+                  id={uid + "-ops-address"}
+                  value={ops.shippingAddress}
+                  onChange={(e) =>
+                    setOps((prev) => ({ ...prev, shippingAddress: e.target.value }))
+                  }
+                  placeholder="Flat / building, street, district"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-xs text-slate-500">
+                Reliability:{" "}
+                <span className="font-semibold text-slate-700">
+                  {kol.reliability?.onTimeCount ?? 0} on-time
+                </span>
+                {" · "}
+                <span className="font-semibold text-slate-700">
+                  {kol.reliability?.lateCount ?? 0} late
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => bump("onTimeCount")}
+                className="px-2.5 py-1.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium hover:bg-emerald-100"
+              >
+                +1 On-time
+              </button>
+              <button
+                type="button"
+                onClick={() => bump("lateCount")}
+                className="px-2.5 py-1.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-xs font-medium hover:bg-amber-100"
+              >
+                +1 Late
+              </button>
+              <label
+                htmlFor={uid + "-ops-rev"}
+                className="ml-auto flex items-center gap-1.5 text-xs text-slate-500"
+              >
+                Avg revisions
+                <input
+                  id={uid + "-ops-rev"}
+                  type="number"
+                  min={0}
+                  step={0.5}
+                  value={ops.avgRevisions}
+                  onChange={(e) =>
+                    setOps((prev) => ({ ...prev, avgRevisions: e.target.value }))
+                  }
+                  className="w-16 px-2 py-1 bg-white border border-slate-200 rounded-md text-sm text-slate-700 focus:border-slate-400 outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="mt-3 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={saveOps}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 text-white rounded-lg text-xs font-medium hover:bg-slate-800"
+              >
+                <Save size={13} /> {savedOps ? "Saved" : "Save CRM ops"}
+              </button>
+            </div>
+          </div>
 
           {kol.notes ? (
             <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-slate-700">

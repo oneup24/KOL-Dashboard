@@ -77,7 +77,7 @@ const CampaignBoard = ({ campaign }: CampaignBoardProps) => {
                   const kol = getKolById(application.kolId);
                   const next = nextPipelineStage(application.status);
                   const days = daysSince(stageTimestamp(application, application.status));
-                  const scope = scopeForStatus(application.status);
+                  const scope = scopeForStatus(application.status, application.outreachTier);
                   const template =
                     templates.find((t) => t.scope === scope && t.isDefault) ??
                     templates.find((t) => t.scope === scope);
@@ -109,10 +109,15 @@ const CampaignBoard = ({ campaign }: CampaignBoardProps) => {
                         {kol ? <PlatformBadge platform={kol.primaryPlatform} /> : null}
                       </div>
 
-                      <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-500">
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
                         <span className="inline-flex items-center gap-1">
                           <Clock size={11} /> {days === null ? "—" : `${days}d`} in stage
                         </span>
+                        {application.confirmedAt ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
+                            {application.fulfillmentMethod === "courier" ? "Courier" : "Pickup"} ✓
+                          </span>
+                        ) : null}
                       </div>
 
                       <div className="mt-2.5 flex items-center gap-1.5">

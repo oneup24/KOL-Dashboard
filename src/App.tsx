@@ -27,6 +27,7 @@ import SettingsPage from "@/pages/SettingsPage";
 import SettlementsPage from "@/pages/SettlementsPage";
 import CommercePage from "@/pages/CommercePage";
 import PublicCampaignPage from "@/pages/public/PublicCampaignPage";
+import PublicConfirmPage from "@/pages/public/PublicConfirmPage";
 import NotFoundPage from "@/pages/NotFoundPage";
 
 /**
@@ -69,6 +70,9 @@ const App = () => (
                     never behind the access code: a KOL has no code. */}
                 <Route element={<PublicLayout />}>
                   <Route path="/c/:slug" element={<PublicCampaignPage />} />
+                  {/* Per-participant magic link. Same public shell, so a KOL
+                      never sees dashboard chrome and never needs a code. */}
+                  <Route path="/confirm/:token" element={<PublicConfirmPage />} />
                 </Route>
 
                 {/* Marketer dashboard — behind the access code when one is

@@ -48,7 +48,14 @@ interface NewCampaignDialogProps {
 }
 
 const statusOptions: CampaignStatus[] = ["Active", "Planning", "Completed", "Draft"];
-const platformOptions: Platform[] = ["Instagram", "TikTok", "Xiaohongshu", "YouTube"];
+const platformOptions: Platform[] = [
+  "Instagram",
+  "Facebook",
+  "Threads",
+  "TikTok",
+  "Xiaohongshu",
+  "YouTube",
+];
 const tierOptions: KolTier[] = ["Nano", "Micro", "Mid", "Macro", "Mega"];
 const feeModelOptions: { value: CampaignFeeModel; label: string }[] = [
   { value: "gift", label: "Gift (special)" },

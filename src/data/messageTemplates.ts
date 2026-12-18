@@ -1,4 +1,5 @@
 import { findStore } from "@/data/stores";
+import { magicConfirmUrl } from "@/utils/magicLink";
 import type { Application, Campaign, Kol, MessageTemplate, Store } from "@/types";
 
 /**
@@ -27,7 +28,7 @@ Please prepare 1 unit for KOL collection — ref {{ref}}.
 Please set the unit aside under the name "{{kol_name}}" and mark it ready once the KOL has collected. Ref: {{ref}}
 
 Thanks!
-— {{manager_name}} · FX Creations`,
+— {{manager_name}}`,
   },
   {
     id: "TPL-KOL-APPROVED",
@@ -42,7 +43,7 @@ We're preparing your {{product_name}} ({{variant}}) for collection now. I'll sen
 Your referral code: {{promo_code}}
 Discount offered to your audience: {{discount}}
 
-Reply here if you have any questions. Thanks for partnering with FX Creations!`,
+Reply here if you have any questions. Thanks for partnering with us!`,
   },
   {
     id: "TPL-KOL-PICKUP",
@@ -102,7 +103,7 @@ This time we're not able to move forward, mainly because the brief for this camp
 We'll keep your profile in our creator database, so we'd love to invite you to a future campaign that fits your content better.
 
 Thanks again, and good luck with your content!
-— {{manager_name}} · FX Creations`,
+— {{manager_name}}`,
   },
   {
     id: "TPL-KOL-REMINDER",
@@ -117,7 +118,69 @@ Thanks again, and good luck with your content!
 If everything is on track, no action needed — just reply "👍" so we know we're good.
 
 Thanks for your patience!
-— {{manager_name}} · FX Creations`,
+— {{manager_name}}`,
+  },
+  {
+    id: "TPL-KOL-INVITE-PAID",
+    name: "KOL invitation — paid",
+    scope: "kol_invite_paid",
+    channel: "whatsapp",
+    isDefault: true,
+    body: `Hi {{kol_name}} 👋
+
+We would love to have you on {{campaign_name}} for {{product_name}}.
+
+Deliverables:
+{{deliverables}}
+
+Posting window: {{post_start}} → {{post_end}}
+Fee: {{fee}}
+
+If you are in, open your confirmation link and pick courier delivery or store pickup — it takes 30 seconds:
+{{confirm_link}}
+
+Thanks!
+— {{manager_name}}`,
+  },
+  {
+    id: "TPL-KOL-INVITE-SEEDING",
+    name: "KOL invitation — seeding",
+    scope: "kol_invite_seeding",
+    channel: "whatsapp",
+    isDefault: true,
+    body: `Hi {{kol_name}} 👋
+
+We are seeding {{product_name}} to a small group of creators for {{campaign_name}} — the product is yours to keep and there is no fee involved.
+
+Deliverables:
+{{deliverables}}
+
+Posting window: {{post_start}} → {{post_end}}
+
+If you are happy to take part, open your confirmation link and choose courier delivery or store pickup:
+{{confirm_link}}
+
+Thanks!
+— {{manager_name}}`,
+  },
+  {
+    id: "TPL-KOL-CONFIRM-LOGISTICS",
+    name: "KOL confirm — delivery or pickup",
+    scope: "kol_confirm_logistics",
+    channel: "whatsapp",
+    isDefault: true,
+    body: `Hi {{kol_name}} 👋
+
+You are confirmed for {{campaign_name}} — here is your one link to settle delivery in 30 seconds:
+
+{{confirm_link}}
+
+On that page you choose courier delivery or store pickup, then accept the collaboration terms.
+
+Once it is submitted our team prepares {{product_name}} ({{variant}}) and sends your shooting brief.
+
+Thanks!
+— {{manager_name}}`,
   },
 ];
 
@@ -157,6 +220,7 @@ export const MESSAGE_VARIABLES: { key: string; label: string; group: string }[] 
   { key: "manager_name", label: "Campaign manager", group: "Ops" },
   { key: "today", label: "Today's date", group: "Ops" },
   { key: "stage_note", label: "Stage-specific note", group: "Ops" },
+  { key: "confirm_link", label: "KOL Magic Confirm Link", group: "Ops" },
 ];
 
 /**
@@ -266,5 +330,8 @@ export const buildMessageVars = ({
     manager_name: campaign?.manager ?? "",
     today: new Date().toISOString().slice(0, 10),
     stage_note: "",
+    confirm_link: application.confirmToken
+      ? magicConfirmUrl(application.confirmToken)
+      : "",
   };
 };

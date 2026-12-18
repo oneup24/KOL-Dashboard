@@ -14,6 +14,7 @@ import {
 import ApplicationSettlementSection from "@/components/applications/ApplicationSettlementSection";
 import ApplicationStatusBadge from "@/components/applications/ApplicationStatusBadge";
 import ApplicationMessagePanel from "@/components/applications/ApplicationMessagePanel";
+import { magicConfirmUrl } from "@/utils/magicLink";
 import PostCaptureForm from "@/components/applications/PostCaptureForm";
 import { useApplications } from "@/context/ApplicationsContext";
 import { useCampaigns } from "@/context/CampaignsContext";
@@ -491,7 +492,27 @@ const ApplicationDetailPanel = ({ application, onClose }: ApplicationDetailPanel
         ) : null}
 
         {tab === "message" ? (
-          <ApplicationMessagePanel application={live} kol={kol} campaign={campaign} />
+          <div className="space-y-4">
+            <MagicLinkBar
+              url={live.confirmToken ? magicConfirmUrl(live.confirmToken) : ""}
+              confirmedAt={live.confirmedAt}
+              fulfillment={
+                live.fulfillmentMethod === "courier"
+                  ? "Courier · " +
+                    (live.shippingRecipient ?? "") +
+                    " · " +
+                    (live.shippingPhone ?? "") +
+                    " · " +
+                    (live.shippingAddress ?? "")
+                  : live.fulfillmentMethod === "store_pickup"
+                    ? "Store pickup · " +
+                      (store?.name ?? live.pickupStoreId) +
+                      (live.pickupPreferredDate ? " · prefers " + live.pickupPreferredDate : "")
+                    : ""
+              }
+            />
+            <ApplicationMessagePanel application={live} kol={kol} campaign={campaign} />
+          </div>
         ) : null}
 
         {tab === "post" ? (
@@ -667,6 +688,78 @@ const formatDateTime = (iso: string): string => {
   } catch {
     return iso;
   }
+};
+
+/**
+ * The participant magic link, plus what they chose if they already used it.
+ *
+ * The founder copies this once per KOL into a DM; the KOL fills it in on
+ * their phone and the answer lands back here.
+ */
+const MagicLinkBar = ({
+  url,
+  confirmedAt,
+  fulfillment,
+}: {
+  url: string;
+  confirmedAt?: string;
+  fulfillment: string;
+}) => {
+  const [copied, setCopied] = useState(false);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard unavailable — the URL stays selectable
+    }
+  };
+
+  return (
+    <>
+      {url ? (
+        <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
+          <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">
+            KOL magic link
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="flex-1 min-w-0 text-[11px] text-slate-700 break-all font-mono">
+              {url}
+            </code>
+            <button
+              type="button"
+              onClick={copy}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-md text-[11px] font-medium hover:bg-slate-50"
+            >
+              <Copy size={12} /> {copied ? "Copied" : "Copy"}
+            </button>
+            <a
+              href={url}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-md text-[11px] font-medium hover:bg-slate-50"
+            >
+              <ExternalLink size={12} /> Open
+            </a>
+          </div>
+        </div>
+      ) : null}
+
+      {confirmedAt ? (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+          <p className="text-[10px] uppercase tracking-wider text-emerald-700 font-semibold mb-1">
+            Confirmed fulfillment
+          </p>
+          <p className="text-sm text-slate-800 break-words">{fulfillment || "Confirmed"}</p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            Confirmed {formatDateTime(confirmedAt)}
+          </p>
+        </div>
+      ) : null}
+    </>
+  );
 };
 
 export default ApplicationDetailPanel;

@@ -1,7 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 
 export type CampaignStatus = "Active" | "Planning" | "Completed" | "Draft";
-export type Platform = "Instagram" | "TikTok" | "Xiaohongshu" | "YouTube";
+export type Platform =
+  | "Instagram"
+  | "Facebook"
+  | "Threads"
+  | "YouTube"
+  | "TikTok"
+  | "Xiaohongshu";
 
 export type KolTier = "Nano" | "Micro" | "Mid" | "Macro" | "Mega";
 export type KolStatus = "active" | "prospect" | "blacklist";
@@ -92,6 +98,29 @@ export interface Kol {
   avatar: string;
   /** Where this creator gets paid. Optional — not every KOL is on the books yet. */
   payoutDetails?: PayoutDetails;
+  /** The public profile the founder pasted or that quick-add derived. */
+  profileUrl?: string;
+  /** Default delivery address, reused to prefill the KOL magic link. */
+  shippingAddress?: string;
+  /** Free-form CRM lists, e.g. ["Retainer", "Paid KOL"]. */
+  lists?: string[];
+  /** When this record was last enriched. Reserved for Phase 2 cache-first sync. */
+  lastSyncedAt?: string;
+  /** Operational reliability counters the founder scores after each campaign. */
+  reliability?: KolReliability;
+}
+
+/**
+ * How reliably a creator delivered, as the founder scores it by hand.
+ *
+ * Purely operational: counts the founder enters after a campaign, with no
+ * automatic scoring and no per-post productivity maths.
+ */
+export interface KolReliability {
+  onTimeCount: number;
+  lateCount: number;
+  /** Average number of revision rounds asked for, e.g. 0.5. */
+  avgRevisions: number;
 }
 
 /**
@@ -471,6 +500,49 @@ export interface Application {
   paid?: boolean; // fee paid (if campaign has a fee model)
   /** The settlement raised against this application, if one exists. */
   settlementId?: string;
+  /**
+   * The magic-link token for this participant.
+   *
+   * Generated when the application is created or invited, and backfilled on
+   * hydration for older records, so every participant has a working
+   * `#/confirm/<token>` link.
+   */
+  confirmToken?: string;
+  /** Whether this KOL was invited on a paid or a seeding basis. */
+  outreachTier?: OutreachTier;
+  /** How the KOL chose to receive the product. */
+  fulfillmentMethod?: FulfillmentMethod;
+  shippingRecipient?: string;
+  shippingPhone?: string;
+  shippingAddress?: string;
+  /** ISO date the KOL prefers to collect, when picking a store. */
+  pickupPreferredDate?: string;
+  /** ISO timestamp the KOL submitted the magic-link confirmation. */
+  confirmedAt?: string;
+  /** ISO timestamp the KOL accepted the collaboration terms. */
+  termsAcceptedAt?: string;
+}
+
+/** Paid outreach or a free seeding exchange. */
+export type OutreachTier = "paid" | "seeding";
+
+/** Courier delivery or collection from a store. */
+export type FulfillmentMethod = "courier" | "store_pickup";
+
+/**
+ * What a KOL submits on their magic-link confirmation page.
+ *
+ * The page enforces the terms checkbox; this input carries the delivery
+ * choice and whatever address the KOL filled in.
+ */
+export interface MagicConfirmInput {
+  fulfillmentMethod: FulfillmentMethod;
+  variantId?: string;
+  shippingRecipient?: string;
+  shippingPhone?: string;
+  shippingAddress?: string;
+  pickupStoreId?: string;
+  pickupPreferredDate?: string;
 }
 
 // === Operational Settlements ===
@@ -882,6 +954,9 @@ export interface SalesCampaign {
 export type MessageChannel = "whatsapp" | "messenger" | "email" | "copy";
 export type MessageScope =
   | "sales_prepare"
+  | "kol_invite_paid"
+  | "kol_invite_seeding"
+  | "kol_confirm_logistics"
   | "kol_approved"
   | "kol_pickup"
   | "kol_brief"

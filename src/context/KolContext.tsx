@@ -16,6 +16,7 @@ import { reportSyncIssue, useActiveWorkspaceId } from "@/lib/workspaceStore";
 import type {
   Kol,
   KolPostRecord,
+  KolReliability,
   KolSource,
   KolStats,
   KolStatus,
@@ -44,6 +45,11 @@ export interface NewKolInput {
   tags?: string[];
   notes?: string;
   avatar?: string;
+  profileUrl?: string;
+  shippingAddress?: string;
+  lists?: string[];
+  reliability?: KolReliability;
+  lastSyncedAt?: string;
 }
 
 interface KolContextValue {
@@ -164,6 +170,11 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
         dateAdded: new Date().toISOString(),
         posts: [],
         avatar: input.avatar?.trim() || DEFAULT_AVATAR,
+        profileUrl: input.profileUrl?.trim() || undefined,
+        shippingAddress: input.shippingAddress?.trim() || undefined,
+        lists: input.lists && input.lists.length > 0 ? input.lists : undefined,
+        reliability: input.reliability,
+        lastSyncedAt: input.lastSyncedAt,
       };
 
       setKols((prev) => [...prev, created]);

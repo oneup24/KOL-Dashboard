@@ -25,7 +25,18 @@ const KolsPage = () => {
   const [platform, setPlatform] = useState<Platform | "All">("All");
   const [niche, setNiche] = useState<string>("All");
   const [tier, setTier] = useState<KolTier | "All">("All");
+  const [list, setList] = useState<string>("All");
   const [profile, setProfile] = useState<Kol | null>(null);
+
+  // Every custom list in the CRM, sorted — the filter row is built from data,
+  // not from a hardcoded taxonomy.
+  const lists = useMemo(
+    () => Array.from(new Set(kols.flatMap((k) => k.lists ?? []))).sort(),
+    [kols],
+  );
+
+  // The dialog is passed the live record, so edits made inside it show up at once.
+  const liveProfile = profile ? (kols.find((k) => k.id === profile.id) ?? profile) : null;
 
   const niches = useMemo(
     () => Array.from(new Set(kols.flatMap((k) => k.niches))).sort(),
@@ -38,6 +49,7 @@ const KolsPage = () => {
         platform === "All" || k.platforms.includes(platform) || k.primaryPlatform === platform;
       const matchNiche = niche === "All" || k.niches.includes(niche);
       const matchTier = tier === "All" || k.tier === tier;
+      const matchList = list === "All" || (k.lists ?? []).includes(list);
       const q = search.trim().toLowerCase();
       const matchSearch =
         q.length === 0 ||
@@ -45,9 +57,9 @@ const KolsPage = () => {
         k.handle.toLowerCase().includes(q) ||
         k.niches.some((n) => n.toLowerCase().includes(q)) ||
         k.tags.some((t) => t.toLowerCase().includes(q));
-      return matchPlatform && matchNiche && matchTier && matchSearch;
+      return matchPlatform && matchNiche && matchTier && matchList && matchSearch;
     });
-  }, [kols, search, platform, niche, tier]);
+  }, [kols, search, platform, niche, tier, list]);
 
   return (
     <div className="space-y-6">
@@ -91,10 +103,14 @@ const KolsPage = () => {
             onNicheChange={setNiche}
             tier={tier}
             onTierChange={setTier}
+            lists={lists}
+            list={list}
+            onListChange={setList}
+            onOpenExisting={setProfile}
           />
           <KolGrid kols={filtered} onOpenProfile={setProfile} />
-          {profile ? (
-            <KolProfileDialog kol={profile} onClose={() => setProfile(null)} />
+          {liveProfile ? (
+            <KolProfileDialog kol={liveProfile} onClose={() => setProfile(null)} />
           ) : null}
         </>
       ) : (

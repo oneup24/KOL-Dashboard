@@ -23,11 +23,14 @@ import {
 } from "@/data/promoCode";
 import { seedApplications } from "@/data/seedApplications";
 import { normaliseHandle } from "@/data/seedKols";
+import { stores } from "@/data/stores";
 import type {
   Application,
   ApplicationStatus,
   Kol,
+  MagicConfirmInput,
   MessageLogEntry,
+  OutreachTier,
   Platform,
 } from "@/types";
 
@@ -44,6 +47,21 @@ export interface NewApplicationInput {
   notes?: string;
   /** Answers to the campaign's `customQuestions`, keyed by question id. */
   customAnswers?: Record<string, string>;
+}
+
+/** What the cockpit needs to put a CRM creator onto a campaign pipeline. */
+export interface InviteKolInput {
+  campaignId: number;
+  kolId: number;
+  outreachTier: OutreachTier;
+  variantId?: string;
+  /**
+   * The creator record, when the caller has just created it. Quick-add writes
+   * the KOL and the invitation in the same tick, before the KOL context has
+   * re-rendered, so looking the id up there would miss — and the invitation
+   * would go out with no promo code.
+   */
+  kol?: Kol;
 }
 
 export type ApproveApplicationOptions = Partial<
@@ -86,6 +104,29 @@ interface ApplicationsContextValue {
   getById: (id: string) => Application | undefined;
   /** Points the application at the settlement raised against it. */
   linkSettlement: (applicationId: string, settlementId: string) => void;
+  /** The application behind a magic-link token, when the token is known. */
+  getByConfirmToken: (token: string) => Application | undefined;
+  /**
+   * Puts a CRM creator onto a campaign pipeline and mints their magic link.
+   *
+   * Staff-initiated: it bypasses the campaign deadline and the public
+   * application cap, because those exist to control inbound applications,
+   * not the founder's own outreach. Inviting the same creator twice returns
+   * the existing application instead of duplicating it.
+   */
+  inviteKolToCampaign: (input: InviteKolInput) => Application;
+  /**
+   * Applies a KOL's magic-link submission.
+   *
+   * Courier needs a recipient, a phone and an address; store pickup needs a
+   * store. A successful submission stamps the confirmation, advances an
+   * early-stage application to Approved and writes the address back onto the
+   * CRM record so the next link prefills.
+   */
+  submitMagicConfirmation: (
+    token: string,
+    input: MagicConfirmInput,
+  ) => { ok: boolean; application?: Application; error?: string };
 }
 
 const ApplicationsContext = createContext<ApplicationsContextValue | null>(null);
@@ -101,6 +142,38 @@ const generateLogId = (): string => {
   const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
   return `MSG-${stamp}-${rand}`;
 };
+
+/**
+ * A magic-link token.
+ *
+ * Short enough to sit in a WhatsApp message, unique against the tokens
+already handed out. The caller passes the tokens in use so two applications
+minted in the same tick cannot collide.
+ */
+const makeConfirmToken = (taken: Set<string>): string => {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const stamp = Date.now().toString(36).slice(-5);
+    const rand = Math.random().toString(36).slice(2, 8);
+    const token = "cfm-" + stamp + rand;
+    if (!taken.has(token)) return token;
+  }
+  return "cfm-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+};
+
+/**
+ * The demo/static build has no store to mint tokens into. Seed records get a
+ * token derived from their own id instead, so a link handed out on one visit
+ * still resolves on the next one.
+ */
+const seedConfirmToken = (id: string): string => "cfm-seed-" + id.toLowerCase();
+
+/** Gives every seed record a magic-link token, leaving any existing one alone. */
+const withSeedTokens = (rows: Application[]): Application[] =>
+  rows.map((application) =>
+    application.confirmToken
+      ? application
+      : { ...application, confirmToken: seedConfirmToken(application.id) },
+  );
 
 /**
  * Workflow timestamp for a status. An existing timestamp is never
@@ -137,7 +210,7 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
   // In multi-tenant mode the workspace database holds the applications —
   // the demo seed is never shown.
   const [applications, setApplications] = useState<Application[]>(
-    isSupabaseConfigured ? [] : seedApplications,
+    isSupabaseConfigured ? [] : withSeedTokens(seedApplications),
   );
   const [messageLog, setMessageLog] = useState<MessageLogEntry[]>([]);
   const { addKol, updateKol, findByHandle, getById: getKolById, touchLastContacted } =
@@ -159,10 +232,32 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
   // not a live read loop.
   useEffect(() => {
     if (hydrated.current || !snapshot) return;
-    if (snapshot.applications.length > 0) setApplications(snapshot.applications);
+    if (snapshot.applications.length > 0) {
+      /*
+       * Records written before the cockpit existed have no magic-link token.
+       * Backfill one per record so every participant has a working link, and
+       * push only those rows back — nothing else on the record is touched.
+       */
+      const tokens = new Set(
+        snapshot.applications
+          .map((application) => application.confirmToken ?? "")
+          .filter(Boolean),
+      );
+      const backfilled: Application[] = [];
+      const rows = snapshot.applications.map((application) => {
+        if (application.confirmToken) return application;
+        const confirmToken = makeConfirmToken(tokens);
+        tokens.add(confirmToken);
+        const next = { ...application, confirmToken };
+        backfilled.push(next);
+        return next;
+      });
+      setApplications(rows);
+      for (const row of backfilled) push("applications", row);
+    }
     if (snapshot.messageLog.length > 0) setMessageLog(snapshot.messageLog);
     hydrated.current = true;
-  }, [snapshot]);
+  }, [push, snapshot]);
 
   // Hydrate from the workspace database. The local mode keeps using the
   // sheet and the seed records.
@@ -175,7 +270,28 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
     void repo
       .loadApplications()
       .then((rows) => {
-        if (!cancelled) setApplications(rows);
+        if (cancelled) return;
+        const tokens = new Set(
+          rows.map((application) => application.confirmToken ?? "").filter(Boolean),
+        );
+        const backfilled: Application[] = [];
+        const withTokens = rows.map((application) => {
+          if (application.confirmToken) return application;
+          const confirmToken = makeConfirmToken(tokens);
+          tokens.add(confirmToken);
+          const next = { ...application, confirmToken };
+          backfilled.push(next);
+          return next;
+        });
+        setApplications(withTokens);
+        for (const row of backfilled) {
+          void repo.saveApplication(row).catch((err: unknown) => {
+            reportSyncIssue(
+              "applications",
+              err instanceof Error ? err.message : "Could not save the magic link.",
+            );
+          });
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -188,6 +304,37 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
       cancelled = true;
     };
   }, [repo]);
+
+  /*
+   * Minting is synchronous and sometimes happens several times in one tick: a
+   * quick-add writes the creator and their invitation together, and a batch
+   * invitation loops over the selection. State does not update between those
+   * calls, so the tokens and promo codes already handed out are tracked in
+   * refs as well, and every mint consults them before it picks a value.
+   */
+  const mintedTokens = useRef<Set<string>>(new Set());
+  const mintedPromoCodes = useRef<Set<string>>(new Set());
+
+  const takenTokens = useCallback((): Set<string> => {
+    const taken = new Set(mintedTokens.current);
+    for (const application of applications) {
+      if (application.confirmToken) taken.add(application.confirmToken);
+    }
+    return taken;
+  }, [applications]);
+
+  const takenPromoCodes = useCallback((): Set<string> => {
+    const taken = new Set(mintedPromoCodes.current);
+    for (const application of applications) {
+      if (application.promoCode) taken.add(application.promoCode);
+    }
+    return taken;
+  }, [applications]);
+
+  const rememberMinted = useCallback((application: Application) => {
+    if (application.confirmToken) mintedTokens.current.add(application.confirmToken);
+    if (application.promoCode) mintedPromoCodes.current.add(application.promoCode);
+  }, []);
 
   const addApplication = useCallback(
     (input: NewApplicationInput): AddApplicationResult => {
@@ -264,7 +411,9 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
         variantId: input.variantId,
         notes: input.notes,
         customAnswers: input.customAnswers,
+        confirmToken: makeConfirmToken(takenTokens()),
       };
+      rememberMinted(next);
       setApplications((prev) => [next, ...prev]);
       push("applications", next);
       if (repo) {
@@ -283,7 +432,9 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
       findByHandle,
       getCampaignById,
       push,
+      rememberMinted,
       repo,
+      takenTokens,
       touchLastContacted,
       updateKol,
     ],
@@ -437,12 +588,10 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
       const target = applications.find(
         (a) => a.campaignId === campaignId && a.kolId === kolId,
       );
-      const used = new Set(
-        applications
-          .filter((a) => a.id !== target?.id)
-          .map((a) => a.promoCode)
-          .filter((code): code is string => Boolean(code)),
-      );
+      // Codes minted earlier in this tick are not in state yet, so the ref is
+      // consulted too. The target's own code does not count as taken by itself.
+      const used = takenPromoCodes();
+      if (target?.promoCode) used.delete(target.promoCode);
 
       const base = buildPromoCode(campaign, kol);
       // A template with {kol} is meant to be unique per KOL, so a clash gets
@@ -455,6 +604,9 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
           code = `${base}-${randomPromoSuffix()}`;
         } while (used.has(code));
       }
+      // Recorded before the state update below, so a code minted later in this
+      // same tick cannot repeat it.
+      mintedPromoCodes.current.add(code);
 
       if (target) {
         const discount = promoValueForCampaign(campaign);
@@ -490,7 +642,7 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
 
       return code;
     },
-    [applications, getCampaignById, getKolById, push, repo],
+    [applications, getCampaignById, getKolById, push, repo, takenPromoCodes],
   );
 
   const logMessage = useCallback(
@@ -523,6 +675,179 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
     [applications],
   );
 
+  const getByConfirmToken = useCallback(
+    (token: string): Application | undefined => {
+      const trimmed = token.trim();
+      if (!trimmed) return undefined;
+      return applications.find((application) => application.confirmToken === trimmed);
+    },
+    [applications],
+  );
+
+  const inviteKolToCampaign = useCallback(
+    (input: InviteKolInput): Application => {
+      // Already on this campaign? Hand the existing record back rather than
+      // creating a second invitation for the same person.
+      const existing = applications.find(
+        (application) =>
+          application.campaignId === input.campaignId &&
+          application.kolId === input.kolId &&
+          application.status !== "Rejected",
+      );
+      if (existing) return existing;
+
+      const now = new Date().toISOString();
+      const campaign = getCampaignById(input.campaignId);
+      // A creator quick-added moments ago is not in the KOL context yet, so the
+      // caller hands the record over instead of the lookup finding it.
+      const kol = input.kol ?? getKolById(input.kolId);
+      const tokens = takenTokens();
+
+      /*
+       * The promo code is built here rather than through generatePromoCode,
+       * because that helper patches an application it expects to find in
+       * state — and this one is not in state until the line below. Same rules:
+       * a per-KOL template must not clash, a shared template stays shared.
+       */
+      let promoCode: string | undefined;
+      let discountValue: string | undefined;
+      if (campaign && kol && campaign.promoCodeTemplate.trim()) {
+        const baseCode = buildPromoCode(campaign, kol);
+        const used = takenPromoCodes();
+        let code = baseCode;
+        if (isPerKolTemplate(campaign.promoCodeTemplate) && used.has(code)) {
+          do {
+            code = baseCode + "-" + randomPromoSuffix();
+          } while (used.has(code));
+        }
+        promoCode = code;
+        discountValue = promoValueForCampaign(campaign);
+      }
+
+      const next: Application = {
+        id: generateId(),
+        campaignId: input.campaignId,
+        kolId: input.kolId,
+        status: "New",
+        appliedAt: now,
+        updatedAt: now,
+        // A campaign names its pickup branches; the first is the sensible
+        // default. The store list is the source of truth for real ids.
+        pickupStoreId: campaign?.storeIds[0] ?? stores[0]?.id ?? "cwb",
+        variantId: input.variantId ?? campaign?.variants[0]?.id,
+        outreachTier: input.outreachTier,
+        confirmToken: makeConfirmToken(tokens),
+        promoCode,
+        discountValue,
+      };
+      // Recorded before the state update: the next invitation in this same tick
+      // reads the ref, not the state it cannot see yet.
+      rememberMinted(next);
+
+      setApplications((prev) => [next, ...prev]);
+      push("applications", next);
+      if (repo) {
+        void repo.saveApplication(next).catch((err: unknown) => {
+          reportSyncIssue(
+            "applications",
+            err instanceof Error ? err.message : "Could not save the invitation.",
+          );
+        });
+      }
+      return next;
+    },
+    [
+      applications,
+      getCampaignById,
+      getKolById,
+      push,
+      rememberMinted,
+      repo,
+      takenPromoCodes,
+      takenTokens,
+    ],
+  );
+
+  const submitMagicConfirmation = useCallback(
+    (token: string, input: MagicConfirmInput) => {
+      const target = applications.find((application) => application.confirmToken === token);
+      if (!target) {
+        return { ok: false, error: "This confirmation link is not valid." };
+      }
+
+      const courier = input.fulfillmentMethod === "courier";
+      if (courier) {
+        const recipient = (input.shippingRecipient ?? "").trim();
+        const phone = (input.shippingPhone ?? "").trim();
+        const address = (input.shippingAddress ?? "").trim();
+        if (!recipient || !phone || !address) {
+          return {
+            ok: false,
+            error: "Please fill in the recipient, contact number and delivery address.",
+          };
+        }
+      } else if (!(input.pickupStoreId ?? "").trim()) {
+        return { ok: false, error: "Please choose a store to collect from." };
+      }
+
+      const now = new Date().toISOString();
+      // Only an early-stage application moves forward. A KOL confirming a
+      // link after the product already shipped must not drag it backwards.
+      const advance = target.status === "New" || target.status === "Reviewing";
+
+      const changes: Partial<Application> = {
+        fulfillmentMethod: input.fulfillmentMethod,
+        variantId: input.variantId ?? target.variantId,
+        shippingRecipient: courier ? (input.shippingRecipient ?? "").trim() : target.shippingRecipient,
+        shippingPhone: courier ? (input.shippingPhone ?? "").trim() : target.shippingPhone,
+        shippingAddress: courier ? (input.shippingAddress ?? "").trim() : target.shippingAddress,
+        pickupStoreId: courier ? target.pickupStoreId : input.pickupStoreId,
+        pickupPreferredDate: courier ? target.pickupPreferredDate : input.pickupPreferredDate,
+        confirmedAt: now,
+        termsAcceptedAt: now,
+        updatedAt: now,
+      };
+      if (advance) {
+        changes.status = "Approved";
+        changes.approvedAt = target.approvedAt ?? now;
+      }
+
+      const updated: Application = { ...target, ...changes };
+      // Merge into whatever is in state now, so a concurrent edit to another
+      // field on the same record survives.
+      setApplications((prev) =>
+        prev.map((application) =>
+          application.id === target.id ? { ...application, ...changes } : application,
+        ),
+      );
+      push("applications", updated);
+      if (repo) {
+        void repo.saveApplication(updated).catch((err: unknown) => {
+          reportSyncIssue(
+            "applications",
+            err instanceof Error ? err.message : "Could not save the confirmation.",
+          );
+        });
+      }
+
+      // Prefill next time: the CRM record keeps the address the KOL just gave.
+      const kol = getKolById(target.kolId);
+      if (kol) {
+        const patch: Partial<Kol> = {};
+        if (updated.shippingAddress && updated.shippingAddress !== kol.shippingAddress) {
+          patch.shippingAddress = updated.shippingAddress;
+        }
+        if (updated.shippingPhone && !kol.whatsapp) {
+          patch.whatsapp = updated.shippingPhone;
+        }
+        if (Object.keys(patch).length > 0) updateKol(kol.id, patch);
+      }
+
+      return { ok: true, application: updated };
+    },
+    [applications, getKolById, push, repo, updateKol],
+  );
+
   const newCount = useMemo(
     () => applications.filter((a) => a.status === "New").length,
     [applications],
@@ -543,6 +868,9 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
       getByCampaign,
       getById,
       linkSettlement,
+      getByConfirmToken,
+      inviteKolToCampaign,
+      submitMagicConfirmation,
     }),
     [
       applications,
@@ -558,6 +886,9 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
       getByCampaign,
       getById,
       linkSettlement,
+      getByConfirmToken,
+      inviteKolToCampaign,
+      submitMagicConfirmation,
     ],
   );
 

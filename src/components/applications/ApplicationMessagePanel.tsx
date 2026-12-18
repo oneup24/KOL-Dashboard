@@ -1,21 +1,27 @@
 import { useMemo, useState } from "react";
 import {
   Copy,
+  ExternalLink,
   History,
+  Link2,
   Mail,
   MessageCircle,
   MessageSquare,
   Send,
 } from "lucide-react";
 import { useApplications } from "@/context/ApplicationsContext";
+import { useKol } from "@/context/KolContext";
 import { useMessageTemplates } from "@/components/shared/MessageTemplatesProvider";
 import { buildMessageVars, renderTemplate } from "@/data/messageTemplates";
 import { scopeForStatus, stageNote, whatsappLink } from "@/components/shared/workflow";
+import { magicConfirmUrl } from "@/utils/magicLink";
+import { socialProfileUrl } from "@/utils/kolUrl";
 import type {
   Application,
   Campaign,
   Kol,
   MessageChannel,
+  MessageScope,
   MessageTemplate,
 } from "@/types";
 
@@ -26,6 +32,20 @@ interface ApplicationMessagePanelProps {
 }
 
 const SENT_BY = "Marketing Admin";
+
+/** The scopes the cockpit actually writes to a creator. */
+const COCKPIT_SCOPES: { scope: MessageScope; label: string }[] = [
+  { scope: "kol_invite_paid", label: "Invite (Paid)" },
+  { scope: "kol_invite_seeding", label: "Invite (Seeding)" },
+  { scope: "kol_confirm_logistics", label: "Confirm + Magic Link" },
+  { scope: "kol_pickup", label: "Pickup Ready" },
+  { scope: "kol_brief", label: "Brief" },
+  { scope: "kol_reminder", label: "Reminder" },
+  { scope: "kol_denied", label: "Declined" },
+];
+
+/** Scopes that count as first contact — sending one moves New → Reviewing. */
+const INVITE_SCOPES: MessageScope[] = ["kol_invite_paid", "kol_invite_seeding"];
 
 const formatSentAt = (iso: string): string => {
   try {
@@ -52,12 +72,23 @@ const ApplicationMessagePanel = ({
   kol,
   campaign,
 }: ApplicationMessagePanelProps) => {
-  const { logMessage, messagesFor } = useApplications();
+  const { logMessage, messagesFor, updateStatus } = useApplications();
+  const { touchLastContacted } = useKol();
   const { templates, byScope } = useMessageTemplates();
   const [templateId, setTemplateId] = useState<string>("");
+  const [scopeOverride, setScopeOverride] = useState<MessageScope | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
-  const scope = scopeForStatus(application.status);
+  /*
+   * Approved-but-not-confirmed is the moment the delivery question goes out,
+   * so that is the default there. Everything else follows the stage.
+   */
+  const defaultScope: MessageScope =
+    application.status === "Approved" && !application.confirmedAt
+      ? "kol_confirm_logistics"
+      : scopeForStatus(application.status, application.outreachTier);
+  const scope = scopeOverride ?? defaultScope;
+
   const scoped: MessageTemplate[] = useMemo(() => byScope(scope), [byScope, scope]);
 
   const activeTemplate = useMemo(() => {
@@ -72,6 +103,7 @@ const ApplicationMessagePanel = ({
   }, [activeTemplate, application, kol, campaign]);
 
   const history = messagesFor(application.id);
+  const confirmLink = application.confirmToken ? magicConfirmUrl(application.confirmToken) : "";
 
   const copyText = async (text: string, key: string) => {
     try {
@@ -116,6 +148,25 @@ const ApplicationMessagePanel = ({
     log("email", kol?.email ?? "");
   };
 
+  /**
+   * The one that replaces Notepad: copy the message, open the creator profile,
+   * and record that first contact happened so the pipeline stops saying New.
+   */
+  const handleCopyAndOpenSocial = async () => {
+    if (!kol) return;
+    await copyText(rendered, "social");
+    log("copy", kol.whatsapp ?? kol.email ?? "");
+    window.open(
+      socialProfileUrl(kol.primaryPlatform, kol.handle, kol.profileUrl),
+      "_blank",
+      "noopener",
+    );
+    touchLastContacted(kol.id);
+    if (INVITE_SCOPES.includes(scope) && application.status === "New") {
+      updateStatus(application.id, "Reviewing");
+    }
+  };
+
   if (!activeTemplate) {
     return (
       <p className="text-sm text-slate-500">
@@ -129,7 +180,28 @@ const ApplicationMessagePanel = ({
       <div className="flex flex-col gap-3">
         <div>
           <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">
-            Template for "{application.status}"
+            Stage
+          </p>
+          <select
+            value={scope}
+            onChange={(e) => {
+              setScopeOverride(e.target.value as MessageScope);
+              setTemplateId("");
+            }}
+            aria-label="Message stage"
+            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+          >
+            {COCKPIT_SCOPES.map((option) => (
+              <option key={option.scope} value={option.scope}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">
+            Template
           </p>
           <select
             value={activeTemplate.id}
@@ -164,12 +236,29 @@ const ApplicationMessagePanel = ({
           </button>
           <button
             type="button"
+            onClick={handleCopyAndOpenSocial}
+            disabled={!kol}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-indigo-600 text-white rounded-lg text-xs font-medium hover:bg-indigo-700 disabled:opacity-50"
+          >
+            <ExternalLink size={14} /> {copied === "social" ? "Copied — opening" : "Copy & Open Social"}
+          </button>
+          <button
+            type="button"
             onClick={handleWhatsApp}
             disabled={!kol?.whatsapp}
             className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 text-white rounded-lg text-xs font-medium hover:bg-emerald-700 disabled:opacity-50"
           >
             <MessageCircle size={14} /> Open in WhatsApp
           </button>
+          {confirmLink ? (
+            <button
+              type="button"
+              onClick={() => copyText(confirmLink, "magic")}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-medium hover:bg-slate-50"
+            >
+              <Link2 size={14} /> {copied === "magic" ? "Link copied" : "Copy Magic Link"}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={handleMessenger}

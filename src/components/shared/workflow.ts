@@ -2,6 +2,7 @@ import type {
   Application,
   ApplicationStatus,
   MessageScope,
+  OutreachTier,
   Platform,
 } from "@/types";
 
@@ -97,8 +98,15 @@ export const isPastDeadline = (
 
 /**
  * Which message scope the marketer should use for a given workflow stage.
+ *
+ * `outreachTier` only changes the `New` stage: a seeding invite is not the
+ * same message as a paid invitation. Every other stage ignores it, so a
+ * one-argument call keeps working exactly as before.
  */
-export const scopeForStatus = (status: ApplicationStatus): MessageScope => {
+export const scopeForStatus = (
+  status: ApplicationStatus,
+  outreachTier?: OutreachTier,
+): MessageScope => {
   switch (status) {
     case "Approved":
       return "kol_approved";
@@ -110,7 +118,7 @@ export const scopeForStatus = (status: ApplicationStatus): MessageScope => {
     case "Rejected":
       return "kol_denied";
     case "New":
-      return "kol_approved";
+      return outreachTier === "seeding" ? "kol_invite_seeding" : "kol_invite_paid";
     case "Reviewing":
       return "kol_reminder";
     default:
@@ -136,7 +144,7 @@ export const stageNote = (status: ApplicationStatus): string => {
     case "Content Live":
       return "Your content is live — thank you! Please share the post link so we can track it.";
     case "Completed":
-      return "This collaboration is complete — thank you for partnering with FX Creations!";
+      return "This collaboration is complete — thank you for partnering with us!";
     case "Rejected":
       return "We weren't able to move forward with this campaign, but we'd love to work together in the future.";
     default:
@@ -159,6 +167,8 @@ export const platformFromUrl = (url: string): Platform | null => {
   const lower = url.trim().toLowerCase();
   if (!lower) return null;
   if (lower.includes("instagram.com")) return "Instagram";
+  if (lower.includes("facebook.com") || lower.includes("fb.com")) return "Facebook";
+  if (lower.includes("threads.net") || lower.includes("threads.com")) return "Threads";
   if (lower.includes("tiktok.com")) return "TikTok";
   if (lower.includes("youtube.com") || lower.includes("youtu.be")) return "YouTube";
   if (lower.includes("xiaohongshu.com") || lower.includes("xhslink.com")) {
