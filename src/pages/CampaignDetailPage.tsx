@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
+  LayoutGrid,
+  List,
   MessageSquare,
   Target,
   TrendingUp,
@@ -13,6 +15,7 @@ import {
 import MessageTemplatesDialog from "@/components/applications/MessageTemplatesDialog";
 import CampaignAlertBar from "@/components/campaigns/CampaignAlertBar";
 import CampaignBoard from "@/components/campaigns/CampaignBoard";
+import CampaignCockpitTable from "@/components/campaigns/CampaignCockpitTable";
 import CampaignFunnelStrip from "@/components/campaigns/CampaignFunnelStrip";
 import InviteKolDialog from "@/components/campaigns/InviteKolDialog";
 import PageHeader from "@/components/shared/PageHeader";
@@ -30,6 +33,11 @@ const CampaignDetailPage = () => {
   const { applications } = useApplications();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  /*
+   * Daily work starts on the flat list: every participant with their actions
+   * on the row. The board is one click away for a stage overview.
+   */
+  const [view, setView] = useState<"table" | "board">("table");
 
   const campaignId = Number(id);
   const campaign = Number.isFinite(campaignId) ? getById(campaignId) : undefined;
@@ -160,13 +168,46 @@ const CampaignDetailPage = () => {
       <CampaignFunnelStrip campaign={campaign} applications={applicationsForCampaign} />
 
       <div>
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h3 className="text-lg font-bold text-slate-800">Pipeline</h3>
-          <span className="text-xs text-slate-500">
-            Scroll sideways to see every stage
-          </span>
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setView("table")}
+              aria-pressed={view === "table"}
+              className={
+                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors " +
+                (view === "table"
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:bg-slate-50")
+              }
+            >
+              <List size={13} /> Cockpit Table
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("board")}
+              aria-pressed={view === "board"}
+              className={
+                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors " +
+                (view === "board"
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:bg-slate-50")
+              }
+            >
+              <LayoutGrid size={13} /> Pipeline Board
+            </button>
+          </div>
         </div>
-        <CampaignBoard campaign={campaign} />
+
+        {view === "table" ? (
+          <CampaignCockpitTable campaign={campaign} />
+        ) : (
+          <>
+            <p className="text-xs text-slate-500 mb-2">Scroll sideways to see every stage</p>
+            <CampaignBoard campaign={campaign} />
+          </>
+        )}
       </div>
 
       {inviteOpen ? (

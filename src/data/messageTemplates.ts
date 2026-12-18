@@ -189,6 +189,7 @@ Thanks!
  * (KOL / Campaign / Product / Store / Ops).
  */
 export const MESSAGE_VARIABLES: { key: string; label: string; group: string }[] = [
+  { key: "brand_name", label: "Brand name", group: "Brand" },
   { key: "kol_name", label: "KOL name", group: "KOL" },
   { key: "handle", label: "Social handle", group: "KOL" },
   { key: "whatsapp", label: "WhatsApp number", group: "KOL" },
@@ -275,6 +276,10 @@ export interface MessageVarsInput {
   kol?: Kol;
   campaign?: Campaign;
   store?: Store;
+  /** The workspace brand — what the brand_name variable resolves to. */
+  brandName?: string;
+  /** The workspace pickup branches; falls back to the demo store list. */
+  stores?: Store[];
 }
 
 /**
@@ -287,8 +292,19 @@ export const buildMessageVars = ({
   kol,
   campaign,
   store,
+  brandName,
+  stores,
 }: MessageVarsInput): Record<string, string> => {
-  const resolvedStore = store ?? findStore(application.pickupStoreId);
+  /*
+   * A real workspace supplies its own branches, so the store the KOL picked
+   * is resolved there first; the demo list is only the fallback for a build
+   * with no workspace settings behind it.
+   */
+  const workspaceStore =
+    stores && stores.length > 0
+      ? stores.find((entry) => entry.id === application.pickupStoreId)
+      : undefined;
+  const resolvedStore = store ?? workspaceStore ?? findStore(application.pickupStoreId);
   const variant = campaign?.variants.find((v) => v.id === application.variantId);
   const deliverables =
     campaign?.deliverables
@@ -306,6 +322,7 @@ export const buildMessageVars = ({
     followers: kol ? kol.followers.toLocaleString("en-US") : "",
     platform: kol?.primaryPlatform ?? "",
     niche: kol?.niches.join(", ") ?? "",
+    brand_name: brandName?.trim() ?? "",
     campaign_name: campaign?.name ?? "",
     campaign_code: campaign?.campaignCode ?? "",
     requirements: campaign?.requirements.join("\n") ?? "",

@@ -10,6 +10,7 @@ import {
   Send,
 } from "lucide-react";
 import { useApplications } from "@/context/ApplicationsContext";
+import { useAuth } from "@/context/AuthContext";
 import { useKol } from "@/context/KolContext";
 import { useMessageTemplates } from "@/components/shared/MessageTemplatesProvider";
 import { buildMessageVars, renderTemplate } from "@/data/messageTemplates";
@@ -73,6 +74,7 @@ const ApplicationMessagePanel = ({
   campaign,
 }: ApplicationMessagePanelProps) => {
   const { logMessage, messagesFor, updateStatus } = useApplications();
+  const { brandName, workspaceStores } = useAuth();
   const { touchLastContacted } = useKol();
   const { templates, byScope } = useMessageTemplates();
   const [templateId, setTemplateId] = useState<string>("");
@@ -98,9 +100,15 @@ const ApplicationMessagePanel = ({
 
   const rendered = useMemo(() => {
     if (!activeTemplate) return "";
-    const vars = buildMessageVars({ application, kol, campaign });
+    const vars = buildMessageVars({
+      application,
+      kol,
+      campaign,
+      brandName,
+      stores: workspaceStores,
+    });
     return renderTemplate(activeTemplate.body, { ...vars, stage_note: stageNote(application.status) });
-  }, [activeTemplate, application, kol, campaign]);
+  }, [activeTemplate, application, kol, campaign, brandName, workspaceStores]);
 
   const history = messagesFor(application.id);
   const confirmLink = application.confirmToken ? magicConfirmUrl(application.confirmToken) : "";

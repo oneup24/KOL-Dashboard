@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, Clock, MessageCircle, Users } from "lucide-react";
 import { useApplications } from "@/context/ApplicationsContext";
+import { useAuth } from "@/context/AuthContext";
 import { useKol } from "@/context/KolContext";
 import { useMessageTemplates } from "@/components/shared/MessageTemplatesProvider";
 import { buildMessageVars, renderTemplate } from "@/data/messageTemplates";
@@ -29,6 +30,7 @@ const CampaignBoard = ({ campaign }: CampaignBoardProps) => {
   const { applications, updateStatus } = useApplications();
   const { getById: getKolById } = useKol();
   const { templates } = useMessageTemplates();
+  const { brandName, workspaceStores } = useAuth();
 
   const applicationsForCampaign = useMemo(
     () => applications.filter((a) => a.campaignId === campaign.id),
@@ -81,7 +83,13 @@ const CampaignBoard = ({ campaign }: CampaignBoardProps) => {
                   const template =
                     templates.find((t) => t.scope === scope && t.isDefault) ??
                     templates.find((t) => t.scope === scope);
-                  const vars = buildMessageVars({ application, kol, campaign });
+                  const vars = buildMessageVars({
+                    application,
+                    kol,
+                    campaign,
+                    brandName,
+                    stores: workspaceStores,
+                  });
                   const body = template
                     ? renderTemplate(template.body, {
                         ...vars,

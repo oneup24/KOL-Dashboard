@@ -705,6 +705,24 @@ export interface WorkspaceSummary {
   name: string;
   slug: string;
   role: WorkspaceRole;
+  /**
+   * The brand shown to KOLs and used as the brand_name template variable.
+   * Falls back to the workspace name when Step 0 has not set one.
+   */
+  brandName?: string;
+  /** The pickup branches this workspace offers. Empty until Step 0 fills it. */
+  stores?: Store[];
+}
+
+/**
+ * Step 0 settings a workspace owner edits in Settings.
+ *
+ * brandName is the wording templates use for the brand_name variable; stores
+ * replaces the hardcoded demo branches for a real workspace.
+ */
+export interface WorkspaceSettings {
+  brandName: string;
+  stores: Store[];
 }
 
 // === Xero one-way sync (Milestone 3) ===

@@ -1,17 +1,21 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  Building2,
   CheckCircle2,
   CloudUpload,
   Database,
   ExternalLink,
   Loader2,
+  Plus,
   RefreshCw,
   Save,
   Settings2,
   ShieldAlert,
   Stethoscope,
+  Trash2,
 } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 import { useSheets, type SheetDiagnostics } from "@/context/SheetsContext";
 import { useApplications } from "@/context/ApplicationsContext";
 import { useCampaigns } from "@/context/CampaignsContext";
@@ -20,6 +24,26 @@ import { isDashboardGated } from "@/components/layout/dashboardAccess";
 import PageHeader from "@/components/shared/PageHeader";
 import SectionCard from "@/components/shared/SectionCard";
 import XeroSyncCard from "@/components/settings/XeroSyncCard";
+import type { Store } from "@/types";
+
+/** A branch id derived from its name, unique against the branches already held. */
+const branchId = (name: string, taken: string[]): string => {
+  const base =
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "branch";
+  let candidate = base;
+  let suffix = 2;
+  while (taken.includes(candidate)) {
+    candidate = base + "-" + suffix;
+    suffix += 1;
+  }
+  return candidate;
+};
+
+const emptyBranch = { name: "", district: "", address: "", hours: "", phone: "" };
 
 const statusMeta: Record<
   string,
@@ -80,8 +104,22 @@ const SettingsPage = () => {
   const { campaigns } = useCampaigns();
   const { kols } = useKol();
   const { applications, messageLog } = useApplications();
+  const {
+    mode,
+    activeRole,
+    activeWorkspaceId,
+    brandName,
+    workspaceStores,
+    updateWorkspaceSettings,
+  } = useAuth();
   const [urlDraft, setUrlDraft] = useState(url);
   const [hookDraft, setHookDraft] = useState(buildHookUrl);
+  const [brandDraft, setBrandDraft] = useState(brandName);
+  const [storeDrafts, setStoreDrafts] = useState<Store[]>(workspaceStores);
+  const [newBranch, setNewBranch] = useState(emptyBranch);
+  const [savingBrand, setSavingBrand] = useState(false);
+  const [brandSaved, setBrandSaved] = useState(false);
+  const [brandError, setBrandError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [confirmSeeding, setConfirmSeeding] = useState(false);
   const [diagnostics, setDiagnostics] = useState<SheetDiagnostics | null>(null);
@@ -110,12 +148,251 @@ const SettingsPage = () => {
       .finally(() => setDiagnosing(false));
   };
 
+  /*
+   * Step 0 keeps its own drafts so a half-typed branch is never written to
+   * the workspace until Save. The key re-syncs the drafts when the workspace
+   * itself arrives (a Supabase cold load) and when a save lands.
+   */
+  const settingsKey = [
+    activeWorkspaceId ?? "local",
+    brandName,
+    workspaceStores.map((store) => store.id).join(","),
+  ].join("|");
+  const syncedKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (syncedKey.current === settingsKey) return;
+    syncedKey.current = settingsKey;
+    setBrandDraft(brandName);
+    setStoreDrafts(workspaceStores);
+  }, [settingsKey, brandName, workspaceStores]);
+
+  // Only the owner may write the workspace row; RLS enforces it too.
+  const canEditStepZero = mode === "local" || activeRole === "owner";
+
+  const addBranch = () => {
+    const name = newBranch.name.trim();
+    if (!name) {
+      setBrandError("Give the branch a name first.");
+      return;
+    }
+    const store: Store = {
+      id: branchId(
+        name,
+        storeDrafts.map((existing) => existing.id),
+      ),
+      name,
+      district: newBranch.district.trim(),
+      address: newBranch.address.trim(),
+      hours: newBranch.hours.trim(),
+      phone: newBranch.phone.trim(),
+    };
+    setStoreDrafts((prev) => [...prev, store]);
+    setNewBranch(emptyBranch);
+    setBrandError(null);
+    setBrandSaved(false);
+  };
+
+  const removeBranch = (id: string) => {
+    setStoreDrafts((prev) => prev.filter((store) => store.id !== id));
+    setBrandSaved(false);
+  };
+
+  const saveStepZero = async () => {
+    setBrandError(null);
+    setSavingBrand(true);
+    try {
+      const message = await updateWorkspaceSettings({
+        brandName: brandDraft,
+        stores: storeDrafts,
+      });
+      if (message) {
+        setBrandError(message);
+        return;
+      }
+      setBrandSaved(true);
+      setTimeout(() => setBrandSaved(false), 2500);
+    } finally {
+      setSavingBrand(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Settings"
         description="Connect the dashboard to a Google Sheet so campaigns, KOLs and applications survive a refresh."
       />
+
+      {/* Step 0 — the brand and branches this workspace actually runs on. */}
+      <SectionCard
+        title="Step 0 · Brand &amp; Pickup Stores"
+        description={
+          mode === "local"
+            ? "Saved in this browser. The brand fills the brand_name template variable and the branches replace the demo store list."
+            : "Saved to your workspace. The brand fills the brand_name template variable and the branches replace the demo store list."
+        }
+      >
+        <div className="space-y-5">
+          <div>
+            <label
+              htmlFor="step0-brand"
+              className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5"
+            >
+              Brand name
+            </label>
+            <input
+              id="step0-brand"
+              value={brandDraft}
+              disabled={!canEditStepZero}
+              onChange={(event) => {
+                setBrandDraft(event.target.value);
+                if (brandSaved) setBrandSaved(false);
+              }}
+              placeholder={brandName || "e.g. FX Creations"}
+              className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none disabled:bg-slate-50 disabled:text-slate-500"
+            />
+            <p className="mt-2 text-xs text-slate-500">
+              Used wherever a template says {"{{brand_name}}"}. Left empty, it falls back to the
+              workspace name.
+            </p>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                Pickup branches
+              </p>
+              <span className="text-xs text-slate-400">
+                {storeDrafts.length} branch{storeDrafts.length === 1 ? "" : "es"}
+              </span>
+            </div>
+
+            {storeDrafts.length === 0 ? (
+              <p className="text-sm text-slate-500 bg-slate-50 border border-slate-100 rounded-lg px-3 py-2.5">
+                No branches yet. The KOL pickup step lists whatever is saved here.
+              </p>
+            ) : (
+              <ul className="divide-y divide-slate-100 border border-slate-100 rounded-lg">
+                {storeDrafts.map((store) => (
+                  <li
+                    key={store.id}
+                    className="flex items-start justify-between gap-3 px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-slate-800 break-words">{store.name}</p>
+                      <p className="text-xs text-slate-500 break-words">
+                        {[store.district, store.address].filter(Boolean).join(" · ") ||
+                          "No address yet"}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {[store.hours, store.phone].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={"Remove " + store.name}
+                      onClick={() => removeBranch(store.id)}
+                      disabled={!canEditStepZero}
+                      className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rounded-lg bg-slate-50 border border-slate-100 p-3">
+            <p className="text-sm font-medium text-slate-800 flex items-center gap-1.5">
+              <Building2 size={14} className="text-slate-400" /> Add a branch
+            </p>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                value={newBranch.name}
+                disabled={!canEditStepZero}
+                onChange={(event) => setNewBranch({ ...newBranch, name: event.target.value })}
+                placeholder="Branch name"
+                aria-label="Branch name"
+                className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none disabled:bg-slate-100"
+              />
+              <input
+                value={newBranch.district}
+                disabled={!canEditStepZero}
+                onChange={(event) => setNewBranch({ ...newBranch, district: event.target.value })}
+                placeholder="District"
+                aria-label="District"
+                className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none disabled:bg-slate-100"
+              />
+              <input
+                value={newBranch.address}
+                disabled={!canEditStepZero}
+                onChange={(event) => setNewBranch({ ...newBranch, address: event.target.value })}
+                placeholder="Full address"
+                aria-label="Full address"
+                className="sm:col-span-2 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none disabled:bg-slate-100"
+              />
+              <input
+                value={newBranch.hours}
+                disabled={!canEditStepZero}
+                onChange={(event) => setNewBranch({ ...newBranch, hours: event.target.value })}
+                placeholder="Opening hours (e.g. 11:00 – 22:00)"
+                aria-label="Opening hours"
+                className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none disabled:bg-slate-100"
+              />
+              <input
+                value={newBranch.phone}
+                disabled={!canEditStepZero}
+                onChange={(event) => setNewBranch({ ...newBranch, phone: event.target.value })}
+                placeholder="Phone"
+                aria-label="Branch phone"
+                className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none disabled:bg-slate-100"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={addBranch}
+              disabled={!canEditStepZero || !newBranch.name.trim()}
+              className="mt-3 inline-flex items-center gap-2 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Plus size={14} /> Add branch
+            </button>
+          </div>
+
+          {brandError ? (
+            <p
+              role="alert"
+              className="flex items-start gap-1.5 text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"
+            >
+              <AlertCircle size={14} className="mt-0.5 flex-shrink-0" />
+              {brandError}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void saveStepZero()}
+              disabled={!canEditStepZero || savingBrand}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800 disabled:opacity-50"
+            >
+              {savingBrand ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : brandSaved ? (
+                <CheckCircle2 size={14} />
+              ) : (
+                <Save size={14} />
+              )}
+              {savingBrand ? "Saving…" : brandSaved ? "Saved" : "Save brand & stores"}
+            </button>
+            {!canEditStepZero ? (
+              <span className="text-xs text-slate-500">
+                Only the workspace owner can change these settings.
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </SectionCard>
 
       {!isDashboardGated() ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">

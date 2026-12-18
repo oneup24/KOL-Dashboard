@@ -1,4 +1,3 @@
-
 import {
   createContext,
   useCallback,
@@ -9,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { stores as defaultStores } from "@/data/stores";
 import { clearLocalTenantData } from "@/lib/localData";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import {
@@ -17,7 +17,12 @@ import {
   useActiveWorkspaceId,
   writeActiveWorkspaceId,
 } from "@/lib/workspaceStore";
-import type { WorkspaceRole, WorkspaceSummary } from "@/types";
+import type {
+  Store,
+  WorkspaceRole,
+  WorkspaceSettings,
+  WorkspaceSummary,
+} from "@/types";
 
 /**
  * Who is signed in, and which workspace are they looking at.
@@ -34,8 +39,17 @@ import type { WorkspaceRole, WorkspaceSummary } from "@/types";
 
 export type AuthMode = "local" | "supabase";
 
+/** Where a local-mode workspace keeps its Step 0 brand and branches. */
+const LOCAL_SETTINGS_KEY = "legionone_workspace_settings_v1";
+
+/** The result of asking the server to create the caller's first workspace. */
+export interface CreateWorkspaceResult {
+  ok: boolean;
+  error?: string;
+}
+
 export interface AuthContextValue {
-  /** `local` when no Supabase project is configured. */
+  /** "local" when no Supabase project is configured. */
   mode: AuthMode;
   /** The live Supabase session, or null when nobody is signed in. */
   session: Session | null;
@@ -49,6 +63,10 @@ export interface AuthContextValue {
   activeRole: WorkspaceRole | null;
   /** The signed-in email, or null. */
   email: string | null;
+  /** The active workspace brand name — what the brand_name variable resolves to. */
+  brandName: string;
+  /** The active workspace pickup branches (empty when none are set). */
+  workspaceStores: Store[];
   /**
    * Signs in with an email and a password.
    *
@@ -56,6 +74,26 @@ export interface AuthContextValue {
    * is never stored and never logged.
    */
   signInWithPassword: (email: string, password: string) => Promise<string | null>;
+  /**
+   * Registers a new account. Returns null once a session exists, or a
+   * message to show — including the "confirm your email first" notice,
+   * which is a normal outcome, not a failure.
+   */
+  signUpWithPassword: (email: string, password: string) => Promise<string | null>;
+  /**
+   * Step 0: creates the caller own workspace and makes them its owner.
+   *
+   * The row cannot be inserted from the browser — the insert policy needs an
+   * owner membership that does not exist yet — so this calls the
+   * create_my_workspace RPC, which binds the caller to auth.uid() server-side.
+   */
+  createWorkspace: (name: string, brandName?: string) => Promise<CreateWorkspaceResult>;
+  /**
+   * Step 0: saves the brand name and pickup branches. Persists to the
+   * workspace row in Supabase mode, and to this browser in local mode.
+   * Returns null on success, or a message to show.
+   */
+  updateWorkspaceSettings: (settings: WorkspaceSettings) => Promise<string | null>;
   /** Signs out and clears the active workspace. */
   signOut: () => Promise<void>;
   /** Points the dashboard at another workspace the user belongs to. */
@@ -73,13 +111,58 @@ interface WorkspaceRow {
   id: string;
   name: string;
   slug: string;
+  brand_name: string | null;
+  stores: unknown;
 }
+
+/** Narrows a jsonb stores value to the branches the UI can render. */
+const readStores = (value: unknown): Store[] => {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is Store => {
+    if (!entry || typeof entry !== "object") return false;
+    const candidate = entry as Partial<Store>;
+    return typeof candidate.id === "string" && typeof candidate.name === "string";
+  });
+};
+
+/**
+ * The Step 0 settings a local-mode browser saved, or the demo defaults.
+ *
+ * An empty saved list is respected — it means the founder removed every
+ * branch — while a missing key means the demo stores are still in play.
+ */
+const readLocalSettings = (): WorkspaceSettings => {
+  const fallback: WorkspaceSettings = { brandName: "", stores: defaultStores };
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SETTINGS_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<WorkspaceSettings>;
+    const brandName = typeof parsed.brandName === "string" ? parsed.brandName : "";
+    const hasStores = Array.isArray(parsed.stores);
+    return {
+      brandName,
+      stores: hasStores ? readStores(parsed.stores) : defaultStores,
+    };
+  } catch {
+    return fallback;
+  }
+};
+
+const writeLocalSettings = (settings: WorkspaceSettings): void => {
+  try {
+    window.localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    /* storage unavailable — the setting holds for this session only */
+  }
+};
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [ready, setReady] = useState<boolean>(false);
   const [workspacesLoading, setWorkspacesLoading] = useState<boolean>(false);
+  const [localSettings, setLocalSettings] = useState<WorkspaceSettings>(readLocalSettings);
   const activeWorkspaceId = useActiveWorkspaceId();
 
   /**
@@ -97,7 +180,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       .select("workspace_id, role")
       .eq("user_id", userId);
     if (memberResult.error) {
-      reportSyncIssue("auth", `Could not load your workspaces — ${memberResult.error.message}`);
+      reportSyncIssue("auth", "Could not load your workspaces — " + memberResult.error.message);
       setWorkspaces([]);
       return;
     }
@@ -111,13 +194,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     const workspaceResult = await supabase
       .from("workspaces")
-      .select("id, name, slug")
+      .select("id, name, slug, brand_name, stores")
       .in(
         "id",
         memberships.map((m) => m.workspace_id),
       );
     if (workspaceResult.error) {
-      reportSyncIssue("auth", `Could not load your workspaces — ${workspaceResult.error.message}`);
+      reportSyncIssue("auth", "Could not load your workspaces — " + workspaceResult.error.message);
       setWorkspaces([]);
       return;
     }
@@ -132,6 +215,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         name: workspace?.name ?? "Workspace",
         slug: workspace?.slug ?? "",
         role: (membership.role as WorkspaceRole) ?? "member",
+        brandName: workspace?.brand_name ?? undefined,
+        stores: readStores(workspace?.stores),
       };
     });
     setWorkspaces(list);
@@ -203,10 +288,95 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     [],
   );
 
+  const signUpWithPassword = useCallback(
+    async (email: string, password: string): Promise<string | null> => {
+      if (!supabase) return "Account sign-up is not configured for this build.";
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        /*
+         * Come back to the dashboard shell after confirming, not to a
+         * provider default. The hash router takes over from there.
+         */
+        options: {
+          emailRedirectTo: window.location.origin + window.location.pathname,
+        },
+      });
+      if (error) return error.message;
+      if (!data.session) {
+        return "Account created. Open the confirmation link we emailed you, then sign in.";
+      }
+      return null;
+    },
+    [],
+  );
+
+  const createWorkspace = useCallback(
+    async (name: string, brandName?: string): Promise<CreateWorkspaceResult> => {
+      if (!supabase) {
+        return { ok: false, error: "Workspaces are not configured for this build." };
+      }
+      const cleanName = name.trim();
+      if (!cleanName) return { ok: false, error: "Give your company a name first." };
+
+      const { data, error } = await supabase.rpc("create_my_workspace", {
+        p_name: cleanName,
+        p_brand_name: brandName?.trim() ? brandName.trim() : null,
+      });
+      if (error) return { ok: false, error: error.message };
+
+      const rows = Array.isArray(data) ? (data as { id?: string }[]) : [];
+      const createdId = rows[0]?.id;
+
+      const userId = session?.user?.id;
+      if (userId) await loadWorkspaces(userId);
+      if (createdId) writeActiveWorkspaceId(createdId);
+      return { ok: true };
+    },
+    [loadWorkspaces, session],
+  );
+
+  const updateWorkspaceSettings = useCallback(
+    async (settings: WorkspaceSettings): Promise<string | null> => {
+      const brandName = settings.brandName.trim();
+      const nextStores = settings.stores;
+
+      if (!supabase) {
+        // Local mode: this browser owns the workspace, so it owns the settings.
+        const next: WorkspaceSettings = { brandName, stores: nextStores };
+        setLocalSettings(next);
+        writeLocalSettings(next);
+        return null;
+      }
+
+      if (!activeWorkspaceId) {
+        // Signed in but not in a workspace: there is nothing to write to, and
+        // claiming "Saved" would be a lie. Say so instead.
+        return "This account has no workspace yet — create one first.";
+      }
+
+      const { error } = await supabase
+        .from("workspaces")
+        .update({ brand_name: brandName, stores: nextStores })
+        .eq("id", activeWorkspaceId);
+      if (error) return error.message;
+
+      setWorkspaces((prev) =>
+        prev.map((workspace) =>
+          workspace.id === activeWorkspaceId
+            ? { ...workspace, brandName, stores: nextStores }
+            : workspace,
+        ),
+      );
+      return null;
+    },
+    [activeWorkspaceId],
+  );
+
   const signOut = useCallback(async (): Promise<void> => {
     if (supabase) {
       const { error } = await supabase.auth.signOut();
-      if (error) reportSyncIssue("auth", `Could not sign out — ${error.message}`);
+      if (error) reportSyncIssue("auth", "Could not sign out — " + error.message);
     }
     writeActiveWorkspaceId(null);
     // A shared browser must not keep the previous workspace's records.
@@ -226,6 +396,25 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const mode: AuthMode = isSupabaseConfigured ? "supabase" : "local";
 
+  const activeWorkspace = useMemo(
+    () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
+    [workspaces, activeWorkspaceId],
+  );
+
+  /*
+   * What the rest of the dashboard reads. Step 0 is optional, so both values
+   * have a sensible fallback: the workspace name stands in for a brand that
+   * was never set, and the demo branches only apply while no real workspace
+   * exists.
+   */
+  const brandName =
+    mode === "local"
+      ? localSettings.brandName
+      : activeWorkspace?.brandName?.trim() || activeWorkspace?.name || "";
+
+  const workspaceStores =
+    mode === "local" ? localSettings.stores : (activeWorkspace?.stores ?? []);
+
   const value = useMemo(
     () => ({
       mode,
@@ -235,7 +424,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       activeWorkspaceId,
       activeRole,
       email: session?.user?.email ?? null,
+      brandName,
+      workspaceStores,
       signInWithPassword,
+      signUpWithPassword,
+      createWorkspace,
+      updateWorkspaceSettings,
       signOut,
       setActiveWorkspaceId,
     }),
@@ -247,7 +441,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       workspaces,
       activeWorkspaceId,
       activeRole,
+      brandName,
+      workspaceStores,
       signInWithPassword,
+      signUpWithPassword,
+      createWorkspace,
+      updateWorkspaceSettings,
       signOut,
       setActiveWorkspaceId,
     ],

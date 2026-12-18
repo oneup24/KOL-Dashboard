@@ -10,6 +10,7 @@ interface MessageTemplatesDialogProps {
 
 /** Sample values used by the preview button. */
 const SAMPLE_VARS: Record<string, string> = {
+  brand_name: "FX Creations",
   kol_name: "Elena H.",
   handle: "@elena_styles",
   whatsapp: "+852 9123 4567",

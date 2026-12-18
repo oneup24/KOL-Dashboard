@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
+import { MessageSquare } from "lucide-react";
 import CampaignsTable from "@/components/campaigns/CampaignsTable";
 import CampaignsToolbar, {
   type CampaignStatusFilter,
 } from "@/components/campaigns/CampaignsToolbar";
+import MessageTemplatesDialog from "@/components/applications/MessageTemplatesDialog";
 import NewCampaignDialog from "@/components/campaigns/NewCampaignDialog";
 import ShareCampaignDialog from "@/components/applications/ShareCampaignDialog";
 import PageHeader from "@/components/shared/PageHeader";
@@ -22,6 +24,11 @@ const CampaignsPage = () => {
   const [status, setStatus] = useState<CampaignStatusFilter>("All");
   const [sharing, setSharing] = useState<Campaign | null>(null);
   const [dialog, setDialog] = useState<DialogMode>(null);
+  /*
+   * The outreach copy is the first thing a marketer needs, so its editor sits
+   * on the campaigns landing page instead of three levels into a campaign.
+   */
+  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   const applicationCounts = useMemo<Record<number, number>>(() => {
     const counts: Record<number, number> = {};
@@ -49,6 +56,15 @@ const CampaignsPage = () => {
       <PageHeader
         title="Campaigns"
         description="Plan, track, and measure every KOL campaign end-to-end."
+        actions={
+          <button
+            type="button"
+            onClick={() => setTemplatesOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50"
+          >
+            <MessageSquare size={14} /> Templates
+          </button>
+        }
       />
       <CampaignsToolbar
         search={search}
@@ -67,6 +83,9 @@ const CampaignsPage = () => {
         <ShareCampaignDialog campaign={sharing} onClose={() => setSharing(null)} />
       ) : null}
       <NewCampaignDialog mode={dialog} onClose={() => setDialog(null)} />
+      {templatesOpen ? (
+        <MessageTemplatesDialog onClose={() => setTemplatesOpen(false)} />
+      ) : null}
     </div>
   );
 };

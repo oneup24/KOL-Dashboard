@@ -8,7 +8,15 @@ import {
   type ReactNode,
 } from "react";
 import { Outlet } from "react-router-dom";
-import { AlertCircle, KeyRound, Loader2, Lock, LogIn, Users } from "lucide-react";
+import {
+  AlertCircle,
+  Building2,
+  KeyRound,
+  Loader2,
+  Lock,
+  LogIn,
+  UserPlus,
+} from "lucide-react";
 import { dashboardCode } from "@/components/layout/dashboardAccess";
 import { useAuth } from "@/context/AuthContext";
 import { isSupabaseConfigured } from "@/lib/supabase";
@@ -214,28 +222,67 @@ const CodeGate = () => {
  * to open. Nothing behind this screen is reachable without a session.
  */
 const AuthGate = () => {
-  const { session, loading, activeWorkspaceId, signInWithPassword, signOut } = useAuth();
+  const {
+    session,
+    loading,
+    activeWorkspaceId,
+    signInWithPassword,
+    signUpWithPassword,
+    createWorkspace,
+    signOut,
+  } = useAuth();
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // A sign-up message is a notice, not a failure — the account may simply
+  // be waiting for its confirmation link.
+  const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [workspaceName, setWorkspaceName] = useState("");
+  const [brandDraft, setBrandDraft] = useState("");
+  const [creating, setCreating] = useState(false);
 
   const submit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       setError(null);
+      setNotice(null);
       setSubmitting(true);
       try {
-        const message = await signInWithPassword(email, password);
+        const message =
+          mode === "signup"
+            ? await signUpWithPassword(email, password)
+            : await signInWithPassword(email, password);
         // The message is what Supabase says is wrong; the password itself
         // is never stored and never logged.
-        if (message) setError(message);
+        if (message) {
+          if (mode === "signup") setNotice(message);
+          else setError(message);
+        }
       } finally {
         setSubmitting(false);
       }
     },
-    [email, password, signInWithPassword],
+    [email, password, signInWithPassword, signUpWithPassword, mode],
   );
+
+  /**
+   * Step 0, second half: a brand-new account has no workspace, and the
+   * dashboard cannot invent one for it — the insert policy needs an owner
+   * membership that does not exist yet. The RPC creates both rows at once
+   * and binds the account server-side.
+   */
+  const createFirstWorkspace = useCallback(async () => {
+    setError(null);
+    setCreating(true);
+    try {
+      const result = await createWorkspace(workspaceName, brandDraft);
+      if (!result.ok) setError(result.error ?? "Could not create the workspace.");
+    } finally {
+      setCreating(false);
+    }
+  }, [brandDraft, createWorkspace, workspaceName]);
 
   if (loading) {
     return (
@@ -249,9 +296,13 @@ const AuthGate = () => {
   if (!session) {
     return (
       <GateShell>
-        <h1 className="mt-7 text-xl font-bold text-slate-900">Sign in</h1>
+        <h1 className="mt-7 text-xl font-bold text-slate-900">
+          {mode === "signup" ? "Create account" : "Sign in"}
+        </h1>
         <p className="mt-1.5 text-sm text-slate-500">
-          This area is for the marketing team. Sign in to open your workspace.
+          {mode === "signup"
+            ? "Register with your work email, then create your company workspace."
+            : "This area is for the marketing team. Sign in to open your workspace."}
         </p>
 
         <form onSubmit={submit} className="mt-6 space-y-3">
@@ -263,7 +314,7 @@ const AuthGate = () => {
             type="email"
             value={email}
             autoFocus
-            autoComplete="username"
+            autoComplete={mode === "signup" ? "email" : "username"}
             placeholder="you@company.com"
             onChange={(event) => {
               setEmail(event.target.value);
@@ -284,7 +335,7 @@ const AuthGate = () => {
               id="dashboard-signin-password"
               type="password"
               value={password}
-              autoComplete="current-password"
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
               placeholder="Password"
               onChange={(event) => {
                 setPassword(event.target.value);
@@ -304,6 +355,16 @@ const AuthGate = () => {
             </p>
           ) : null}
 
+          {notice ? (
+            <p
+              role="status"
+              className="flex items-start gap-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 leading-relaxed"
+            >
+              <UserPlus size={13} className="mt-0.5 flex-shrink-0" />
+              {notice}
+            </p>
+          ) : null}
+
           <button
             type="submit"
             disabled={submitting}
@@ -314,28 +375,108 @@ const AuthGate = () => {
             ) : (
               <LogIn size={14} />
             )}
-            {submitting ? "Signing in…" : "Sign in"}
+            {submitting
+              ? mode === "signup"
+                ? "Creating account…"
+                : "Signing in…"
+              : mode === "signup"
+                ? "Create account"
+                : "Sign in"}
           </button>
         </form>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMode(mode === "signup" ? "signin" : "signup");
+            setError(null);
+            setNotice(null);
+          }}
+          className="mt-4 w-full text-center text-xs font-medium text-slate-500 hover:text-slate-800"
+        >
+          {mode === "signup"
+            ? "Already have an account? Sign in"
+            : "New here? Create an account"}
+        </button>
       </GateShell>
     );
   }
 
+  /*
+   * Step 0. A signed-in account with no workspace is not an error: it is a
+   * brand-new customer who has not created their company yet. Telling them to
+   * ask the owner for an invite was a dead end — there is no owner yet.
+   */
   if (!activeWorkspaceId) {
     return (
       <GateShell>
-        <div className="mt-8 w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-          <Users size={22} />
+        <div className="mt-8 w-12 h-12 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+          <Building2 size={22} />
         </div>
-        <h1 className="mt-5 text-xl font-bold text-slate-900 text-center">No workspace yet</h1>
+        <h1 className="mt-5 text-xl font-bold text-slate-900 text-center">Create your workspace</h1>
         <p className="mt-2 text-sm text-slate-500 text-center leading-relaxed">
-          Your account is not a member of any workspace. Ask the workspace owner for an invite,
-          then sign in again.
+          Step 0. Name your company and we will set up its workspace, brand and pickup branches.
         </p>
+
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void createFirstWorkspace();
+          }}
+          className="mt-6 space-y-3"
+        >
+          <label htmlFor="workspace-name" className="sr-only">
+            Company / workspace name
+          </label>
+          <input
+            id="workspace-name"
+            value={workspaceName}
+            autoFocus
+            autoComplete="organization"
+            placeholder="Company / workspace name"
+            onChange={(event) => {
+              setWorkspaceName(event.target.value);
+              if (error) setError(null);
+            }}
+            className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+          />
+
+          <label htmlFor="workspace-brand" className="sr-only">
+            Brand display name (optional)
+          </label>
+          <input
+            id="workspace-brand"
+            value={brandDraft}
+            autoComplete="organization"
+            placeholder="Brand display name (optional)"
+            onChange={(event) => setBrandDraft(event.target.value)}
+            className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+          />
+
+          {error ? (
+            <p
+              role="alert"
+              className="flex items-start gap-1.5 text-xs text-rose-600 leading-relaxed"
+            >
+              <AlertCircle size={13} className="mt-0.5 flex-shrink-0" />
+              {error}
+            </p>
+          ) : null}
+
+          <button
+            type="submit"
+            disabled={creating || !workspaceName.trim()}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800 disabled:opacity-60"
+          >
+            {creating ? <Loader2 size={14} className="animate-spin" /> : <Building2 size={14} />}
+            {creating ? "Creating…" : "Create workspace & enter"}
+          </button>
+        </form>
+
         <button
           type="button"
           onClick={() => void signOut()}
-          className="mt-6 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 border border-slate-200 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50"
+          className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 border border-slate-200 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50"
         >
           Sign out
         </button>

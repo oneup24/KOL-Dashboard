@@ -10,9 +10,12 @@ import type {
   CampaignStatus,
   CrmEntity,
   CrmEntityType,
+  FulfillmentMethod,
   Kol,
   KolPostRecord,
+  KolReliability,
   KolSource,
+  OutreachTier,
   KolStatus,
   KolTier,
   PayoutDetails,
@@ -77,6 +80,11 @@ interface KolProfileRow {
   avatar: string;
   last_contacted_at: string | null;
   posts: KolPostRecord[] | null;
+  profile_url: string | null;
+  shipping_address: string | null;
+  lists: string[] | null;
+  last_synced_at: string | null;
+  reliability: KolReliability | null;
 }
 
 interface CampaignRow {
@@ -100,6 +108,15 @@ interface ApplicationRow {
   settlement_id: string | null;
   applied_at: string;
   updated_at: string;
+  confirm_token: string | null;
+  outreach_tier: string | null;
+  fulfillment_method: string | null;
+  shipping_recipient: string | null;
+  shipping_phone: string | null;
+  shipping_address: string | null;
+  pickup_preferred_date: string | null;
+  confirmed_at: string | null;
+  terms_accepted_at: string | null;
 }
 
 interface CommerceProductRow {
@@ -253,6 +270,11 @@ const kolFromRows = (profile: KolProfileRow, entity: CrmEntityRow | undefined): 
   posts: profile.posts ?? [],
   avatar: profile.avatar ?? "",
   payoutDetails: entity?.payout_details ?? undefined,
+  profileUrl: profile.profile_url ?? undefined,
+  shippingAddress: profile.shipping_address ?? undefined,
+  lists: profile.lists ?? [],
+  lastSyncedAt: profile.last_synced_at ?? undefined,
+  reliability: profile.reliability ?? undefined,
 });
 
 const campaignFromRow = (row: CampaignRow): Campaign => {
@@ -273,6 +295,21 @@ const applicationFromRow = (row: ApplicationRow): Application => {
     ...(payload as Application),
     id: row.id,
     status: row.status as ApplicationStatus,
+    /*
+     * The dedicated columns are what the public magic link reads, so they win
+     * over the payload copy. A row written before these columns existed still
+     * hydrates from the payload alone.
+     */
+    confirmToken: row.confirm_token ?? payload.confirmToken,
+    outreachTier: (row.outreach_tier as OutreachTier | null) ?? payload.outreachTier,
+    fulfillmentMethod:
+      (row.fulfillment_method as FulfillmentMethod | null) ?? payload.fulfillmentMethod,
+    shippingRecipient: row.shipping_recipient ?? payload.shippingRecipient,
+    shippingPhone: row.shipping_phone ?? payload.shippingPhone,
+    shippingAddress: row.shipping_address ?? payload.shippingAddress,
+    pickupPreferredDate: row.pickup_preferred_date ?? payload.pickupPreferredDate,
+    confirmedAt: row.confirmed_at ?? payload.confirmedAt,
+    termsAcceptedAt: row.terms_accepted_at ?? payload.termsAcceptedAt,
     settlementId: row.settlement_id ?? payload.settlementId,
     appliedAt: row.applied_at,
     updatedAt: row.updated_at,
@@ -531,6 +568,11 @@ export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
           avatar: kol.avatar,
           last_contacted_at: kol.lastContactedAt ?? null,
           posts: kol.posts,
+          profile_url: kol.profileUrl ?? null,
+          shipping_address: kol.shippingAddress ?? null,
+          lists: kol.lists ?? [],
+          last_synced_at: kol.lastSyncedAt ?? null,
+          reliability: kol.reliability ?? null,
         },
         { onConflict: "entity_id" },
       );
@@ -647,6 +689,20 @@ export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
           settlement_id: application.settlementId ?? null,
           applied_at: application.appliedAt,
           updated_at: new Date().toISOString(),
+          /*
+           * Written to the dedicated columns and the payload: the columns are
+           * what the public confirm functions query by, the payload is what
+           * the dashboard hydrates from.
+           */
+          confirm_token: application.confirmToken ?? null,
+          outreach_tier: application.outreachTier ?? null,
+          fulfillment_method: application.fulfillmentMethod ?? null,
+          shipping_recipient: application.shippingRecipient ?? null,
+          shipping_phone: application.shippingPhone ?? null,
+          shipping_address: application.shippingAddress ?? null,
+          pickup_preferred_date: application.pickupPreferredDate ?? null,
+          confirmed_at: application.confirmedAt ?? null,
+          terms_accepted_at: application.termsAcceptedAt ?? null,
         },
         { onConflict: "id" },
       );

@@ -35,6 +35,11 @@ jobs:
         run: npm run lint
 
       - name: Build
+        # The site stays in local/demo mode when these repository variables are
+        # unset; set them to run GitHub Pages against the live Supabase project.
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build
 
       - name: Configure Pages

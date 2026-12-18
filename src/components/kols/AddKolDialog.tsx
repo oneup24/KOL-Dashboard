@@ -11,6 +11,12 @@ interface AddKolDialogProps {
   onClose: () => void;
   /** Opens the record that quick-add matched, instead of creating a second one. */
   onOpenExisting?: (kol: Kol) => void;
+  /**
+   * A link or @handle the marketer already pasted into the quick-add bar.
+   * The dialog opens with platform, handle and profile link filled in, so the
+   * paste is never retyped.
+   */
+  initialSource?: string;
 }
 
 const platformOptions: Platform[] = [
@@ -33,19 +39,23 @@ const LIST_PRESETS = ["Retainer", "Paid KOL", "Seeding KOC"];
  * the handle already exists the dialog says so before anything is written —
  * the cockpit must never leave two CRM rows for one person.
  */
-const AddKolDialog = ({ onClose, onOpenExisting }: AddKolDialogProps) => {
+const AddKolDialog = ({ onClose, onOpenExisting, initialSource }: AddKolDialogProps) => {
   const { addKol, findByHandle } = useKol();
   const { campaigns } = useCampaigns();
   const { inviteKolToCampaign } = useApplications();
   const uid = useId();
   const [error, setError] = useState<string | null>(null);
-  const [source, setSource] = useState("");
+  const seeded = useMemo(
+    () => (initialSource?.trim() ? parseKolSourceInput(initialSource) : null),
+    [initialSource],
+  );
+  const [source, setSource] = useState(initialSource ?? "");
   const [customList, setCustomList] = useState("");
   const [form, setForm] = useState({
     name: "",
-    handle: "",
-    platform: "Instagram" as Platform,
-    profileUrl: "",
+    handle: seeded?.handle ?? "",
+    platform: (seeded?.platform ?? "Instagram") as Platform,
+    profileUrl: seeded?.profileUrl ?? "",
     followers: "",
     whatsapp: "",
     email: "",
