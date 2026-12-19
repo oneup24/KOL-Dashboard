@@ -198,6 +198,7 @@ const KolsPage = () => {
           {quickOpen ? (
             <AddKolDialog
               initialSource={quickSource}
+              autoFetch={Boolean(quickSource.trim())}
               onOpenExisting={setProfile}
               onClose={() => {
                 setQuickOpen(false);

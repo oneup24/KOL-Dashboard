@@ -1,9 +1,27 @@
-import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { AlertTriangle, ExternalLink, UserPlus, X } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  Sparkles,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { useApplications } from "@/context/ApplicationsContext";
 import { useCampaigns } from "@/context/CampaignsContext";
 import { useKol } from "@/context/KolContext";
 import { parseFollowerCount } from "@/data/seedKols";
+import { enrichKolProfile, type EnrichKolResult } from "@/services/kolEnrichApi";
 import { parseKolSourceInput } from "@/utils/kolUrl";
 import type { Kol, KolTier, OutreachTier, Platform } from "@/types";
 
@@ -17,6 +35,8 @@ interface AddKolDialogProps {
    * paste is never retyped.
    */
   initialSource?: string;
+  /** Starts the profile fetch on open when launched from the quick-add bar. */
+  autoFetch?: boolean;
 }
 
 const platformOptions: Platform[] = [
@@ -32,6 +52,23 @@ const tierOptions: KolTier[] = ["Nano", "Micro", "Mid", "Macro", "Mega"];
 /** The lists a retainer agency actually sorts creators into. */
 const LIST_PRESETS = ["Retainer", "Paid KOL", "Seeding KOC"];
 
+/** Human labels for the fetch sources the Edge Function reports. */
+const SOURCE_LABELS: Record<EnrichKolResult["source"], string> = {
+  youtube_api: "YouTube Data API",
+  apify: "Apify Instagram Scraper",
+  opengraph: "public profile metadata",
+  fallback: "public profile preview",
+  local: "local mode",
+};
+
+type FetchStatus = { tone: "success" | "warn" | "error"; text: string };
+
+const STATUS_STYLES: Record<FetchStatus["tone"], string> = {
+  success: "bg-emerald-50 border-emerald-200 text-emerald-800",
+  warn: "bg-amber-50 border-amber-200 text-amber-800",
+  error: "bg-rose-50 border-rose-200 text-rose-700",
+};
+
 /**
  * Quick-add a creator from whatever was copied out of the social app.
  *
@@ -39,7 +76,7 @@ const LIST_PRESETS = ["Retainer", "Paid KOL", "Seeding KOC"];
  * the handle already exists the dialog says so before anything is written —
  * the cockpit must never leave two CRM rows for one person.
  */
-const AddKolDialog = ({ onClose, onOpenExisting, initialSource }: AddKolDialogProps) => {
+const AddKolDialog = ({ onClose, onOpenExisting, initialSource, autoFetch }: AddKolDialogProps) => {
   const { addKol, findByHandle } = useKol();
   const { campaigns } = useCampaigns();
   const { inviteKolToCampaign } = useApplications();
@@ -69,6 +106,13 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource }: AddKolDialogPr
     campaignId: "",
     outreachTier: "paid" as OutreachTier,
   });
+  const [fetching, setFetching] = useState(false);
+  const [fetchStatus, setFetchStatus] = useState<FetchStatus | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState("");
+  const [fetchedAt, setFetchedAt] = useState("");
+  // StrictMode double-invokes mount effects; this keeps auto-fetch to one call.
+  const autoFetched = useRef(false);
+  const fetchInFlight = useRef(false);
 
   const update = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -85,7 +129,14 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource }: AddKolDialogPr
   /** Paste handling: one field feeds platform, handle and profile URL. */
   const handleSourceChange = (value: string) => {
     setSource(value);
+    setFetchStatus(null);
     const parsed = parseKolSourceInput(value);
+    const currentHandle = form.handle.trim().toLowerCase().replace(/^@/, "");
+    if (parsed.handle && currentHandle && parsed.handle !== currentHandle) {
+      // A different profile was pasted — drop the previous profile's avatar and sync mark.
+      setAvatarUrl("");
+      setFetchedAt("");
+    }
     setForm((prev) => ({
       ...prev,
       platform: parsed.platform ?? prev.platform,
@@ -95,6 +146,119 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource }: AddKolDialogPr
   };
 
   const existing = form.handle.trim() ? findByHandle(form.handle) : undefined;
+
+  /**
+   * Fetches public profile metadata through the enrich-kol-profile Edge
+   * Function and pre-fills only the fields the marketer has not touched yet.
+   * A handle already in the CRM is cache-first: no remote call is spent.
+   */
+  const runFetch = useCallback(async () => {
+    const raw = source.trim() || form.handle.trim();
+    if (!raw || fetchInFlight.current) return;
+
+    const parsed = parseKolSourceInput(raw);
+    const requestHandle = parsed.handle || form.handle.trim();
+    if (!requestHandle) return;
+    if (findByHandle(requestHandle)) {
+      // The amber "Already in CRM" banner already points at the existing record.
+      setFetchStatus(null);
+      return;
+    }
+
+    fetchInFlight.current = true;
+    setFetching(true);
+    setFetchStatus(null);
+    try {
+      const result = await enrichKolProfile({
+        url: parsed.profileUrl,
+        handle: requestHandle,
+        platform: parsed.platform ?? form.platform,
+      });
+
+      if (!result.ok) {
+        setFetchStatus({
+          tone: "error",
+          text: result.error ?? "Profile fetch failed — fill the details manually or try again.",
+        });
+        return;
+      }
+
+      const profile = result.profile;
+      if (profile) {
+        setForm((prev) => {
+          const next = { ...prev };
+          if (!next.name.trim() && profile.name) next.name = profile.name;
+          if (
+            !next.followers.trim() &&
+            typeof profile.followers === "number" &&
+            profile.followers > 0
+          ) {
+            next.followers = String(profile.followers);
+          }
+          // Tier starts on the default "Micro"; only replace it while untouched.
+          if (next.tier === "Micro" && profile.tier) next.tier = profile.tier;
+          if (!next.email.trim() && profile.email) next.email = profile.email;
+          if (!next.whatsapp.trim() && profile.whatsapp) next.whatsapp = profile.whatsapp;
+          if (!next.niches.trim() && profile.niches && profile.niches.length > 0) {
+            next.niches = profile.niches.join(", ");
+          }
+          if (!next.notes.trim() && profile.bio) next.notes = profile.bio;
+          if (!next.handle.trim() && profile.handle) next.handle = profile.handle;
+          if (!next.profileUrl.trim() && profile.profileUrl) next.profileUrl = profile.profileUrl;
+          return next;
+        });
+        const avatar = profile.avatar;
+        if (avatar) setAvatarUrl((current) => current || avatar);
+      }
+
+      if (result.partial) {
+        setFetchStatus({
+          tone: "warn",
+          text: result.hint ?? "Partial details fetched — review and complete any missing fields.",
+        });
+      } else {
+        setFetchStatus({
+          tone: "success",
+          text: "Auto-filled from " + SOURCE_LABELS[result.source] + ".",
+        });
+      }
+
+      const hasProfileData = Boolean(
+        profile &&
+          (profile.name ||
+            profile.followers ||
+            profile.bio ||
+            profile.email ||
+            profile.whatsapp ||
+            profile.avatar),
+      );
+      if (
+        result.source !== "local" &&
+        result.source !== "fallback" &&
+        (hasProfileData || !result.partial)
+      ) {
+        setFetchedAt(new Date().toISOString());
+      }
+    } catch {
+      setFetchStatus({
+        tone: "error",
+        text: "Could not fetch the profile right now — fill the details manually or try again.",
+      });
+    } finally {
+      fetchInFlight.current = false;
+      setFetching(false);
+    }
+  }, [source, form.handle, form.platform, findByHandle]);
+
+  // Launched from the top quick-add bar: start fetching once on mount.
+  useEffect(() => {
+    if (!autoFetch || autoFetched.current) return;
+    if (!initialSource?.trim()) return;
+    const parsed = parseKolSourceInput(initialSource);
+    if (parsed.handle && findByHandle(parsed.handle)) return;
+    autoFetched.current = true;
+    void runFetch();
+  }, [autoFetch, initialSource, findByHandle, runFetch]);
 
   const campaignOptions = useMemo(
     () =>
@@ -155,6 +319,8 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource }: AddKolDialogPr
       profileUrl: form.profileUrl.trim() || undefined,
       shippingAddress: form.shippingAddress.trim() || undefined,
       lists: form.lists.length > 0 ? form.lists : undefined,
+      avatar: avatarUrl || undefined,
+      lastSyncedAt: fetchedAt || undefined,
     });
 
     if (form.campaignId) {
@@ -199,13 +365,51 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource }: AddKolDialogPr
               <Label htmlFor={uid + "-source"} hint="Fills platform, handle and link">
                 Paste profile URL or @handle
               </Label>
-              <input
-                id={uid + "-source"}
-                value={source}
-                onChange={(e) => handleSourceChange(e.target.value)}
-                placeholder="https://www.instagram.com/nataliepang720/ or @nataliepang720"
-                className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
-              />
+              <div className="flex items-center gap-2">
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt="Profile avatar preview"
+                    className="w-10 h-10 rounded-full object-cover border border-slate-200 flex-shrink-0"
+                  />
+                ) : null}
+                <input
+                  id={uid + "-source"}
+                  value={source}
+                  onChange={(e) => handleSourceChange(e.target.value)}
+                  placeholder="https://www.instagram.com/nataliepang720/ or @nataliepang720"
+                  className="flex-1 min-w-0 px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => void runFetch()}
+                  disabled={fetching || (!source.trim() && !form.handle.trim())}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-900 text-white rounded-lg text-sm font-medium hover:bg-slate-800 disabled:opacity-50 flex-shrink-0"
+                >
+                  {fetching ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Sparkles size={14} />
+                  )}
+                  {fetching ? "Fetching…" : "Fetch"}
+                </button>
+              </div>
+              {fetchStatus ? (
+                <div
+                  role={fetchStatus.tone === "error" ? "alert" : "status"}
+                  className={
+                    "mt-2 flex items-start gap-2 border rounded-lg px-3 py-2 text-xs font-medium " +
+                    STATUS_STYLES[fetchStatus.tone]
+                  }
+                >
+                  {fetchStatus.tone === "success" ? (
+                    <CheckCircle2 size={14} className="mt-0.5 flex-shrink-0" />
+                  ) : (
+                    <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+                  )}
+                  <span className="min-w-0 flex-1">{fetchStatus.text}</span>
+                </div>
+              ) : null}
             </div>
 
             {existing ? (
