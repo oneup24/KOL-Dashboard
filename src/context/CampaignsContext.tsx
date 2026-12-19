@@ -23,6 +23,7 @@ import type {
   CampaignStatus,
   CampaignVariant,
   KolTier,
+  MarketingCampaignType,
   Platform,
 } from "@/types";
 
@@ -75,6 +76,11 @@ export interface NewCampaignInput {
   campaignCode?: string;
   language?: string;
   customQuestions?: CampaignQuestion[];
+  // Marketing & PR depth (M9)
+  campaignType?: MarketingCampaignType;
+  actualSpendHkd?: number;
+  revenueHkd?: number;
+  filesUrl?: string;
 }
 
 interface CampaignsContextValue {
@@ -291,6 +297,12 @@ export const CampaignsProvider = ({ children }: { children: ReactNode }) => {
         ),
         language: input.language ?? DEFAULT_LANGUAGE,
         customQuestions: input.customQuestions ?? [],
+        // Marketing & PR depth (M9) — campaignType falls back to "kol" so
+        // records created before this field existed keep reading correctly.
+        campaignType: input.campaignType ?? "kol",
+        actualSpendHkd: input.actualSpendHkd,
+        revenueHkd: input.revenueHkd,
+        filesUrl: input.filesUrl?.trim() || undefined,
         updatedAt: new Date().toISOString(),
       };
       setCampaigns((prev) => [created, ...prev]);

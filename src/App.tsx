@@ -8,6 +8,7 @@ import { CrmEntitiesProvider } from "@/context/CrmEntitiesContext";
 import { SettlementsProvider } from "@/context/SettlementsContext";
 import { CommerceProvider } from "@/context/CommerceContext";
 import { SalesCampaignsProvider } from "@/context/SalesCampaignsContext";
+import { AdSpendProvider } from "@/context/AdSpendContext";
 import { MessageTemplatesProvider } from "@/components/shared/MessageTemplatesProvider";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import DashboardGate from "@/components/layout/DashboardGate";
@@ -89,7 +90,9 @@ const App = () => (
                         <SettlementsProvider>
                           <CommerceProvider>
                             <SalesCampaignsProvider>
-                              <DashboardLayout />
+                              <AdSpendProvider>
+                                <DashboardLayout />
+                              </AdSpendProvider>
                             </SalesCampaignsProvider>
                           </CommerceProvider>
                         </SettlementsProvider>

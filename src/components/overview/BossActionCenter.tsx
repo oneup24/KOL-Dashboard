@@ -1,9 +1,20 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   AlertTriangle,
   ArrowUpRight,
   BadgeCheck,
+  BarChart3,
   Boxes,
   CheckCircle2,
   Eye,
@@ -12,18 +23,37 @@ import {
   ShieldAlert,
   Wallet,
 } from "lucide-react";
+import BossCampaignDrawer, {
+  type BossCampaignTarget,
+} from "@/components/overview/BossCampaignDrawer";
 import AskQuestionDialog from "@/components/settlements/AskQuestionDialog";
 import DisputeDialog from "@/components/settlements/DisputeDialog";
 import DocumentPreviewDrawer from "@/components/settlements/DocumentPreviewDrawer";
+import CampaignTypeBadge, {
+  campaignTypeOf,
+} from "@/components/shared/CampaignTypeBadge";
+import DepartmentBadge from "@/components/shared/DepartmentBadge";
+import EmptyState from "@/components/shared/EmptyState";
 import SectionCard from "@/components/shared/SectionCard";
 import StatCard from "@/components/shared/StatCard";
+import StatusBadge from "@/components/shared/StatusBadge";
+import { useAdSpend } from "@/context/AdSpendContext";
+import { useCampaigns } from "@/context/CampaignsContext";
 import { useCommerce } from "@/context/CommerceContext";
 import { useCrmEntities } from "@/context/CrmEntitiesContext";
+import { useSalesCampaigns } from "@/context/SalesCampaignsContext";
 import { useSettlements } from "@/context/SettlementsContext";
+import { adSpendTotals, formatRoas } from "@/utils/adSpend";
 import { isLowStock, totalStock } from "@/utils/commerceRules";
 import { daysOverdue, isChasePaused, todayIso } from "@/utils/cashflow";
 import { formatHkd } from "@/utils/format";
-import type { KpiStat, ReviewQuestionReason } from "@/types";
+import type {
+  CampaignDepartment,
+  CampaignStatus,
+  KpiStat,
+  MarketingCampaignType,
+  ReviewQuestionReason,
+} from "@/types";
 
 /** Why a settlement went back to a colleague, in plain words. */
 const QUESTION_REASONS: Record<ReviewQuestionReason, string> = {
@@ -32,19 +62,56 @@ const QUESTION_REASONS: Record<ReviewQuestionReason, string> = {
   other: "Other clarification",
 };
 
+interface RevenueCostMonth {
+  month: string;
+  label: string;
+  revenue: number;
+  cost: number;
+}
+
+interface PortfolioRow {
+  key: string;
+  department: CampaignDepartment;
+  name: string;
+  subtitle: string;
+  type: MarketingCampaignType | null;
+  status: CampaignStatus;
+  cost: number | null;
+  income: number;
+  incomeHint?: string;
+  target: BossCampaignTarget;
+}
+
+/** "YYYY-MM" for a date. */
+const monthKey = (date: Date): string =>
+  date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
+
+/** "Dec 2026" for a "YYYY-MM" key. */
+const monthLabel = (key: string): string => {
+  const parts = key.split("-");
+  const date = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+  return date.toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+};
+
 /**
  * The first screen the boss opens.
  *
- * Everything on it is a decision or a number that changes one: what needs
- * approving, what is late, what is about to run out, and whether the books
- * are ahead. Nothing here is a vanity reach or an engagement rate — a number
- * that cannot be acted on does not belong on this screen.
+ * The portfolio half answers where money is going and coming back — revenue
+ * against cost, the three department cards, and every current campaign across
+ * Marketing & PR and Sales. The lower half is the decision queue: what needs
+ * approving, what is late, what is about to run out. Nothing here is a vanity
+ * reach or an engagement rate — a number that cannot be acted on does not
+ * belong on this screen.
  */
 const BossActionCenter = () => {
   const { settlements, approveSettlement, resubmitSettlementForApproval, resolveDispute } =
     useSettlements();
   const { products } = useCommerce();
   const { getEntityById } = useCrmEntities();
+  const { campaigns } = useCampaigns();
+  const { salesCampaigns } = useSalesCampaigns();
+  const { adRows } = useAdSpend();
+  const [drawerTarget, setDrawerTarget] = useState<BossCampaignTarget | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [askId, setAskId] = useState<string | null>(null);
@@ -99,6 +166,171 @@ const BossActionCenter = () => {
   );
 
   const lowStock = useMemo(() => products.filter(isLowStock), [products]);
+
+  /** Marketing & PR cost and income: campaign actuals plus the ad tracker. */
+  const marketingTotals = useMemo(() => {
+    let campaignSpend = 0;
+    let campaignRevenue = 0;
+    for (const campaign of campaigns) {
+      campaignSpend += campaign.actualSpendHkd ?? 0;
+      campaignRevenue += campaign.revenueHkd ?? 0;
+    }
+    const ad = adSpendTotals(adRows);
+    const cost = campaignSpend + ad.spendHkd;
+    const income = campaignRevenue + ad.revenueHkd;
+    return { cost, income, roas: formatRoas(income, cost) };
+  }, [campaigns, adRows]);
+
+  /** Sales pipeline: Confirmed is money won, Quoted is still expected. */
+  const salesTotals = useMemo(() => {
+    let confirmed = 0;
+    let quoted = 0;
+    let confirmedCount = 0;
+    let quotedCount = 0;
+    for (const campaign of salesCampaigns) {
+      for (const entry of campaign.pool) {
+        if (entry.stage === "Confirmed") {
+          confirmed += entry.quotedAmountHkd ?? 0;
+          confirmedCount += 1;
+        }
+        if (entry.stage === "Quoted") {
+          quoted += entry.quotedAmountHkd ?? 0;
+          quotedCount += 1;
+        }
+      }
+    }
+    return { confirmed, quoted, confirmedCount, quotedCount };
+  }, [salesCampaigns]);
+
+  /** Monthly Revenue vs Cost across the last six calendar months. */
+  const chartMonths = useMemo<RevenueCostMonth[]>(() => {
+    const now = new Date();
+    const keys: string[] = [];
+    for (let back = 5; back >= 0; back -= 1) {
+      keys.push(monthKey(new Date(now.getFullYear(), now.getMonth() - back, 1)));
+    }
+    const buckets = new Map<string, RevenueCostMonth>();
+    for (const key of keys) {
+      buckets.set(key, { month: key, label: monthLabel(key), revenue: 0, cost: 0 });
+    }
+    const addRevenue = (key: string, amount: number): void => {
+      const bucket = buckets.get(key);
+      if (bucket) bucket.revenue += amount;
+    };
+    const addCost = (key: string, amount: number): void => {
+      const bucket = buckets.get(key);
+      if (bucket) bucket.cost += amount;
+    };
+
+    // Ledger: client invoices in, supplier bills and payouts out. A draft is
+    // not money that happened yet, so it never reaches the chart.
+    for (const record of settlements) {
+      if (record.status === "draft") continue;
+      const key = record.createdAt.slice(0, 7);
+      if (record.direction === "in" && record.category === "client_invoice") {
+        addRevenue(key, record.amountHkd);
+      }
+      if (
+        record.direction === "out" &&
+        (record.category === "supplier_bill" ||
+          record.category === "kol_payout" ||
+          record.category === "staff_payout")
+      ) {
+        addCost(key, record.amountHkd);
+      }
+    }
+
+    // Sales campaigns: a Confirmed pool entry is revenue won.
+    for (const campaign of salesCampaigns) {
+      const key = campaign.updatedAt.slice(0, 7);
+      for (const entry of campaign.pool) {
+        if (entry.stage === "Confirmed") {
+          addRevenue(key, entry.quotedAmountHkd ?? 0);
+        }
+      }
+    }
+
+    // Marketing & PR campaigns: actual spend and attributed revenue by the
+    // campaign's end month.
+    for (const campaign of campaigns) {
+      const spend = campaign.actualSpendHkd ?? 0;
+      const revenue = campaign.revenueHkd ?? 0;
+      if (spend === 0 && revenue === 0) continue;
+      const key = (campaign.endDate || campaign.updatedAt).slice(0, 7);
+      addCost(key, spend);
+      addRevenue(key, revenue);
+    }
+
+    // Ad tracker: leaf rows only, so a rolled-up parent is never counted twice.
+    const parentIds = new Set<string>();
+    for (const row of adRows) {
+      if (row.parentId) parentIds.add(row.parentId);
+    }
+    const parentPeriods = new Map<string, string>();
+    for (const row of adRows) {
+      if (!row.parentId) parentPeriods.set(row.id, row.period);
+    }
+    for (const row of adRows) {
+      if (parentIds.has(row.id)) continue;
+      const period =
+        row.period || (row.parentId ? parentPeriods.get(row.parentId) ?? "" : "");
+      const key = /^\d{4}-\d{2}/.test(period)
+        ? period.slice(0, 7)
+        : row.updatedAt.slice(0, 7);
+      addCost(key, row.spendHkd);
+      addRevenue(key, row.revenueHkd);
+    }
+
+    return keys
+      .map((key) => buckets.get(key))
+      .filter((month): month is RevenueCostMonth => month !== undefined);
+  }, [settlements, salesCampaigns, campaigns, adRows]);
+
+  const hasChartData = useMemo(
+    () => chartMonths.some((month) => month.revenue > 0 || month.cost > 0),
+    [chartMonths],
+  );
+
+  /** Active and planned campaigns across Marketing & PR and Sales. */
+  const currentCampaigns = useMemo<PortfolioRow[]>(() => {
+    const rows: PortfolioRow[] = [];
+    for (const campaign of campaigns) {
+      if (campaign.status !== "Active" && campaign.status !== "Planning") continue;
+      rows.push({
+        key: "marketing-" + campaign.id,
+        department: "Marketing",
+        name: campaign.name,
+        subtitle: (campaign.manager || "Unassigned") + " · " + (campaign.region || "—"),
+        type: campaignTypeOf(campaign),
+        status: campaign.status,
+        cost: campaign.actualSpendHkd ?? 0,
+        income: campaign.revenueHkd ?? 0,
+        target: { department: "Marketing", campaign },
+      });
+    }
+    for (const campaign of salesCampaigns) {
+      if (campaign.status !== "Active" && campaign.status !== "Planning") continue;
+      let confirmed = 0;
+      let quoted = 0;
+      for (const entry of campaign.pool) {
+        if (entry.stage === "Confirmed") confirmed += entry.quotedAmountHkd ?? 0;
+        if (entry.stage === "Quoted") quoted += entry.quotedAmountHkd ?? 0;
+      }
+      rows.push({
+        key: "sales-" + campaign.id,
+        department: "Sales",
+        name: campaign.name,
+        subtitle: (campaign.owner || "Unassigned") + " · " + campaign.pool.length + " in pool",
+        type: null,
+        status: campaign.status,
+        cost: null,
+        income: confirmed,
+        incomeHint: quoted > 0 ? "Quoted " + formatHkd(quoted) : undefined,
+        target: { department: "Sales", campaign },
+      });
+    }
+    return rows;
+  }, [campaigns, salesCampaigns]);
 
   /** The record behind the open preview, question or dispute. */
   const previewRecord = useMemo(
@@ -204,6 +436,289 @@ const BossActionCenter = () => {
 
   return (
     <div className="space-y-6">
+      {/*
+        Portfolio grid — how the business is doing across departments before
+        the decision queues. Ramp Clarity light: one area chart, three compact
+        department cards, then the cross-department campaign table.
+      */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <SectionCard
+          className="xl:col-span-2"
+          title="Revenue vs Cost"
+          description="Monthly revenue against the cost of delivering it — ledger, campaigns and ad spend."
+        >
+          {hasChartData ? (
+            <div className="h-72">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={chartMonths}
+                  margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="bossRevenueFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#0066cc" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#0066cc" stopOpacity={0.02} />
+                    </linearGradient>
+                    <linearGradient id="bossCostFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#d97706" stopOpacity={0.24} />
+                      <stop offset="95%" stopColor="#d97706" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                  <XAxis
+                    dataKey="label"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: "#64748b", fontSize: 12 }}
+                    dy={6}
+                  />
+                  <YAxis
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: "#64748b", fontSize: 12 }}
+                    tickFormatter={(v: number) => "$" + (v / 1000).toFixed(0) + "K"}
+                  />
+                  <Tooltip
+                    formatter={(v: number) => "$" + v.toLocaleString()}
+                    contentStyle={{
+                      borderRadius: "8px",
+                      border: "none",
+                      boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
+                    }}
+                  />
+                  <Legend
+                    iconType="circle"
+                    wrapperStyle={{ fontSize: "12px", paddingTop: "10px" }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="revenue"
+                    name="Revenue"
+                    stroke="#0066cc"
+                    strokeWidth={2}
+                    fill="url(#bossRevenueFill)"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="cost"
+                    name="Cost"
+                    stroke="#d97706"
+                    strokeWidth={2}
+                    fill="url(#bossCostFill)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <EmptyState
+              icon={BarChart3}
+              title="No revenue or cost yet"
+              description="Once invoices, confirmed sales, campaign spend or ad rows are recorded, the monthly Revenue vs Cost trend appears here."
+            />
+          )}
+        </SectionCard>
+
+        <div className="xl:col-span-1 space-y-4">
+          <div className="bg-white rounded-xl border border-slate-200/80 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Marketing &amp; PR</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">Campaigns + Ad Spend</p>
+              </div>
+              <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full border bg-[#0066cc]/10 text-[#0066cc] border-[#0066cc]/20 whitespace-nowrap tabular-nums">
+                ROAS {marketingTotals.roas}
+              </span>
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                  Cost
+                </dt>
+                <dd className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
+                  {formatHkd(marketingTotals.cost)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                  Income
+                </dt>
+                <dd className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
+                  {formatHkd(marketingTotals.income)}
+                </dd>
+              </div>
+            </dl>
+            <Link
+              to="/campaigns/kol"
+              className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[#0066cc] hover:underline"
+            >
+              Open Marketing &amp; PR <ArrowUpRight size={12} />
+            </Link>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200/80 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Sales</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">Sales campaigns pipeline</p>
+              </div>
+              <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200 whitespace-nowrap tabular-nums">
+                {salesTotals.confirmedCount} won
+              </span>
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                  Actual Revenue
+                </dt>
+                <dd className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
+                  {formatHkd(salesTotals.confirmed)}
+                </dd>
+                <dd className="text-[10px] text-slate-400 mt-0.5">
+                  Confirmed · {salesTotals.confirmedCount} client
+                  {salesTotals.confirmedCount === 1 ? "" : "s"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                  Expected Pipeline
+                </dt>
+                <dd className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
+                  {formatHkd(salesTotals.quoted)}
+                </dd>
+                <dd className="text-[10px] text-slate-400 mt-0.5">
+                  Quoted · {salesTotals.quotedCount} client
+                  {salesTotals.quotedCount === 1 ? "" : "s"}
+                </dd>
+              </div>
+            </dl>
+            <Link
+              to="/campaigns/sales"
+              className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[#0066cc] hover:underline"
+            >
+              Open Sales Campaigns <ArrowUpRight size={12} />
+            </Link>
+          </div>
+
+          <Link
+            to="/settlements"
+            className="block bg-white rounded-xl border border-slate-200/80 p-4 hover:border-slate-300 transition-colors"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Cashflow</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Whole ledger · open Settlements
+                </p>
+              </div>
+              <ArrowUpRight size={15} className="text-[#0066cc] shrink-0" />
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                  Total In
+                </dt>
+                <dd className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
+                  {formatHkd(money.totalIn)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                  Total Out
+                </dt>
+                <dd className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
+                  {formatHkd(money.totalOut)}
+                </dd>
+              </div>
+            </dl>
+            <div className="mt-3 pt-3 border-t border-slate-100 flex items-baseline justify-between">
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                Net Cashflow
+              </span>
+              <span
+                className={
+                  "text-sm font-semibold tabular-nums " +
+                  (money.net >= 0 ? "text-emerald-600" : "text-rose-600")
+                }
+              >
+                {formatHkd(money.net)}
+              </span>
+            </div>
+          </Link>
+        </div>
+      </div>
+
+      <SectionCard
+        title="Current Campaigns"
+        description="Active and planned campaigns across Marketing & PR and Sales, with cost and income."
+        action={
+          <Link
+            to="/campaigns/kol"
+            className="text-xs font-medium text-[#0066cc] hover:underline"
+          >
+            Open Marketing &amp; PR
+          </Link>
+        }
+      >
+        {currentCampaigns.length === 0 ? (
+          <p className="text-sm text-slate-500">No active or planned campaigns right now.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-slate-200/80">
+            <table className="w-full min-w-[760px] text-sm">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-xs tracking-wider">
+                <tr>
+                  <th className="px-4 py-3 text-left font-semibold">Campaign</th>
+                  <th className="px-4 py-3 text-left font-semibold">Department</th>
+                  <th className="px-4 py-3 text-left font-semibold">Type / Status</th>
+                  <th className="px-4 py-3 text-right font-semibold">Cost</th>
+                  <th className="px-4 py-3 text-right font-semibold">Income</th>
+                  <th className="px-4 py-3 text-right font-semibold">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {currentCampaigns.map((row) => (
+                  <tr key={row.key} className="hover:bg-slate-50 transition-colors">
+                    <td className="px-4 py-3">
+                      <p className="font-semibold text-slate-800">{row.name}</p>
+                      <p className="text-xs text-slate-500 mt-0.5">{row.subtitle}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <DepartmentBadge department={row.department} />
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {row.type ? <CampaignTypeBadge type={row.type} /> : null}
+                        <StatusBadge status={row.status} />
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                      {row.cost === null ? "—" : formatHkd(row.cost)}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <span className="font-medium text-slate-900 tabular-nums">
+                        {formatHkd(row.income)}
+                      </span>
+                      {row.incomeHint ? (
+                        <span className="block text-[11px] text-slate-400">
+                          {row.incomeHint}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setDrawerTarget(row.target)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50"
+                      >
+                        Details
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SectionCard>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {stats.map((stat) => (
           <StatCard key={stat.title} {...stat} />
@@ -494,6 +1009,10 @@ const BossActionCenter = () => {
 
       {disputeRecord ? (
         <DisputeDialog settlement={disputeRecord} onClose={() => setDisputeId(null)} />
+      ) : null}
+
+      {drawerTarget ? (
+        <BossCampaignDrawer target={drawerTarget} onClose={() => setDrawerTarget(null)} />
       ) : null}
     </div>
   );

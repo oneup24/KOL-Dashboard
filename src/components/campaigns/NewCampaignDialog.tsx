@@ -22,6 +22,10 @@ import {
 } from "lucide-react";
 import { useCampaigns } from "@/context/CampaignsContext";
 import { useSheets } from "@/context/SheetsContext";
+import {
+  CAMPAIGN_TYPE_LABELS,
+  CAMPAIGN_TYPE_ORDER,
+} from "@/components/shared/CampaignTypeBadge";
 import { stores } from "@/data/stores";
 import {
   DEFAULT_PROMO_CODE_TEMPLATE,
@@ -35,6 +39,7 @@ import type {
   CampaignStatus,
   CampaignVariant,
   KolTier,
+  MarketingCampaignType,
   Platform,
 } from "@/types";
 
@@ -88,6 +93,7 @@ const tabs: { id: TabId; label: string; icon: typeof Info }[] = [
 ];
 
 interface FormState {
+  campaignType: MarketingCampaignType;
   name: string;
   manager: string;
   region: string;
@@ -127,9 +133,13 @@ interface FormState {
   feeDisplayText: string;
   promoCodeTemplate: string;
   promoCodeValue: string;
+  actualSpendHkd: string;
+  revenueHkd: string;
+  filesUrl: string;
 }
 
 const blank: FormState = {
+  campaignType: "kol",
   name: "",
   manager: "",
   region: "HK",
@@ -169,9 +179,13 @@ const blank: FormState = {
   feeDisplayText: "",
   promoCodeTemplate: DEFAULT_PROMO_CODE_TEMPLATE,
   promoCodeValue: "",
+  actualSpendHkd: "",
+  revenueHkd: "",
+  filesUrl: "",
 };
 
 const toForm = (c: Campaign): FormState => ({
+  campaignType: c.campaignType ?? "kol",
   name: c.name,
   manager: c.manager,
   region: c.region,
@@ -211,6 +225,9 @@ const toForm = (c: Campaign): FormState => ({
   feeDisplayText: c.feeDisplayText ?? "",
   promoCodeTemplate: c.promoCodeTemplate ?? DEFAULT_PROMO_CODE_TEMPLATE,
   promoCodeValue: c.promoCodeValue ?? "",
+  actualSpendHkd: c.actualSpendHkd !== undefined ? String(c.actualSpendHkd) : "",
+  revenueHkd: c.revenueHkd !== undefined ? String(c.revenueHkd) : "",
+  filesUrl: c.filesUrl ?? "",
 });
 
 /** The exact shape written to the campaigns context. */
@@ -252,6 +269,10 @@ interface CampaignFields {
   briefDocUrl?: string;
   storeIds: string[];
   campaignCode: string;
+  campaignType: MarketingCampaignType;
+  actualSpendHkd?: number;
+  revenueHkd?: number;
+  filesUrl?: string;
 }
 
 const listFromText = (text: string): string[] =>
@@ -263,6 +284,21 @@ const listFromText = (text: string): string[] =>
 const toNumber = (raw: string): number => {
   const value = Number(raw.trim().replace(/,/g, ""));
   return Number.isFinite(value) ? value : 0;
+};
+
+/** Empty stays undefined so an untouched optional field is never stored as 0. */
+const optionalNumber = (raw: string): number | undefined => {
+  const trimmed = raw.trim().replace(/,/g, "");
+  if (trimmed === "") return undefined;
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : undefined;
+};
+
+const invalidOptionalNumber = (raw: string): boolean => {
+  const trimmed = raw.trim().replace(/,/g, "");
+  if (trimmed === "") return false;
+  const value = Number(trimmed);
+  return !Number.isFinite(value) || value < 0;
 };
 
 const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
@@ -376,6 +412,10 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
     briefDocUrl: form.briefDocUrl.trim() || undefined,
     storeIds: form.storeIds,
     campaignCode: form.campaignCode.trim().toUpperCase(),
+    campaignType: form.campaignType,
+    actualSpendHkd: optionalNumber(form.actualSpendHkd),
+    revenueHkd: optionalNumber(form.revenueHkd),
+    filesUrl: form.filesUrl.trim() || undefined,
   });
 
   const save = () => {
@@ -405,6 +445,14 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
     const code = form.campaignCode.trim().toUpperCase();
     if (code && !/^[A-Z0-9]{2,4}$/.test(code)) {
       setError("Campaign code must be 2–4 letters or digits (e.g. AGS).");
+      return;
+    }
+    if (invalidOptionalNumber(form.actualSpendHkd) || invalidOptionalNumber(form.revenueHkd)) {
+      setError("Actual spend and attributed revenue must be zero or a positive number.");
+      return;
+    }
+    if (form.filesUrl.trim() && !/^https?:\/\//i.test(form.filesUrl.trim())) {
+      setError("Files URL must start with http:// or https://.");
       return;
     }
     // Without a sheet the campaign only exists in this browser — it is lost
@@ -508,6 +556,37 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
           {tab === "basics" ? (
             <Section title="Basics">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <Label id={`${uid}-campaign-type`}>Campaign type</Label>
+                  <div
+                    className="flex flex-wrap gap-2"
+                    role="group"
+                    aria-labelledby={`${uid}-campaign-type`}
+                  >
+                    {CAMPAIGN_TYPE_ORDER.map((type) => {
+                      const active = form.campaignType === type;
+                      return (
+                        <button
+                          key={type}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => update("campaignType", type)}
+                          className={`px-3 py-1.5 text-sm font-medium rounded-full border transition-colors ${
+                            active
+                              ? "bg-slate-900 text-white border-slate-900"
+                              : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          {type === "pr" ? "PR / Press" : CAMPAIGN_TYPE_LABELS[type]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-xs text-slate-400">
+                    KOL, PR &amp; press release, offline event or media buy — the type shapes the
+                    Marketing &amp; PR filters and the Boss Overview portfolio.
+                  </p>
+                </div>
                 <Field
                   label="Campaign name"
                   required
@@ -1206,6 +1285,40 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
                   above stay internal — used for your own reporting.
                 </p>
               )}
+            </Section>
+
+            <Section title="Spend & attribution">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field
+                  label="Actual Spend (HKD)"
+                  type="number"
+                  value={form.actualSpendHkd}
+                  onChange={(v) => update("actualSpendHkd", v)}
+                  placeholder="e.g. 12000"
+                />
+                <Field
+                  label="Attributed Revenue (HKD)"
+                  type="number"
+                  value={form.revenueHkd}
+                  onChange={(v) => update("revenueHkd", v)}
+                  placeholder="e.g. 38000"
+                />
+                <div className="sm:col-span-2">
+                  <Field
+                    label="Related Files / Drive Folder URL"
+                    value={form.filesUrl}
+                    onChange={(v) => update("filesUrl", v)}
+                    placeholder="https://drive.google.com/..."
+                  />
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    Shown as a quick link on the campaigns table and in the Boss Overview drawer.
+                  </p>
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-slate-500">
+                What the campaign actually cost and returned. The Ad Spend &amp; ROAS tab uses
+                these for Blended Marketing ROI.
+              </p>
             </Section>
 
             <Section title="Promo code">

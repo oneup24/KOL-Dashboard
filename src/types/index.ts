@@ -277,6 +277,12 @@ export interface CampaignQuestion {
 
 export type CampaignFeeModel = "gift" | "flat" | "commission" | "flat_commission";
 
+/** The four kinds of campaign Marketing & PR runs. */
+export type MarketingCampaignType = "kol" | "pr" | "offline" | "media_buy";
+
+/** Which department owns a campaign in the Boss Overview portfolio. */
+export type CampaignDepartment = "Marketing" | "Sales";
+
 export interface Campaign {
   id: number;
   slug: string;
@@ -344,7 +350,36 @@ export interface Campaign {
   campaignCode: string; // 2-4 uppercase chars used in promo codes, e.g. "AGS"
   language: string; // e.g. "en-HK"
   customQuestions: CampaignQuestion[];
+  // Marketing & PR depth (M9) — optional so older records keep working.
+  /** Campaign archetype; absent means "kol" for backward compatibility. */
+  campaignType?: MarketingCampaignType;
+  /** Money actually spent on this campaign, when known. */
+  actualSpendHkd?: number;
+  /** Revenue attributed to this campaign, when known. */
+  revenueHkd?: number;
+  /** Related files or Drive folder link. */
+  filesUrl?: string;
   updatedAt: string; // ISO — last write, used by the sheet sync
+}
+
+/**
+ * One row in the lightweight Ad Spend & ROAS tracker.
+ *
+ * A row with no parentId is top-level; a row with parentId is a sub-row
+ * breakdown of that parent. When a parent has children, its displayed
+ * spend/revenue are rolled up from them so numbers are never double-counted.
+ */
+export interface MarketingAdRow {
+  id: string;
+  parentId?: string;
+  period: string; // e.g. "2026-12"
+  channel: string; // e.g. "Meta Ads", "Google Search", "Print"
+  label: string;
+  spendHkd: number;
+  revenueHkd: number;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /**

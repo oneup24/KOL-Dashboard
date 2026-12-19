@@ -18,7 +18,7 @@ import type { NavItem, NavSection } from "@/types";
  * Shown once, small, at the foot of the sidebar, so the founder can say
  * "the spacing on UI v1 was wrong" and know exactly which build they meant.
  */
-export const UI_VERSION = { id: "UI v3B", codename: "Executive Suite" } as const;
+export const UI_VERSION = { id: "UI v4", codename: "Portfolio & PR Hub" } as const;
 
 /**
  * Every screen the sidebar reaches.
@@ -35,7 +35,7 @@ export const navItems: NavItem[] = [
   { id: "crm-kols", name: "KOLs", icon: Users, path: "/crm/kols" },
   { id: "crm-staff", name: "Staff", icon: UserCog, path: "/crm/staff" },
 
-  { id: "campaigns-kol", name: "KOL Campaigns", icon: Megaphone, path: "/campaigns/kol" },
+  { id: "campaigns-kol", name: "Marketing & PR", icon: Megaphone, path: "/campaigns/kol" },
   { id: "campaigns-sales", name: "Sales Campaigns", icon: Briefcase, path: "/campaigns/sales" },
   {
     id: "campaigns-supplier",

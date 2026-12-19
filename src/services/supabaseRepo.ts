@@ -18,6 +18,7 @@ import type {
   OutreachTier,
   KolStatus,
   KolTier,
+  MarketingAdRow,
   PayoutDetails,
   Platform,
   SalesCampaign,
@@ -166,6 +167,20 @@ interface SalesCampaignRow {
   owner: string;
   status: string;
   pool: unknown;
+  created_at: string;
+  updated_at: string;
+}
+
+interface MarketingAdRowDb {
+  id: string;
+  workspace_id: string;
+  parent_id: string | null;
+  period: string;
+  channel: string;
+  label: string;
+  spend_hkd: number | string;
+  revenue_hkd: number | string;
+  notes: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -418,6 +433,20 @@ const salesCampaignFromRow = (row: SalesCampaignRow): SalesCampaign => ({
   updatedAt: row.updated_at,
 });
 
+const marketingAdRowFromDb = (row: MarketingAdRowDb): MarketingAdRow => ({
+  id: row.id,
+  parentId: row.parent_id ?? undefined,
+  period: row.period ?? "",
+  channel: row.channel ?? "",
+  label: row.label,
+  // Postgres returns `numeric` as a string — it is a number here.
+  spendHkd: Number(row.spend_hkd ?? 0),
+  revenueHkd: Number(row.revenue_hkd ?? 0),
+  notes: row.notes ?? undefined,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
 const settlementFromRow = (row: SettlementRow): SettlementRecord => ({
   id: row.id,
   category: row.category as SettlementRecord["category"],
@@ -473,6 +502,10 @@ export interface WorkspaceRepo {
   loadSalesCampaigns(): Promise<SalesCampaign[]>;
   saveSalesCampaign(campaign: SalesCampaign): Promise<void>;
   deleteSalesCampaign(id: string): Promise<void>;
+
+  loadMarketingAdRows(): Promise<MarketingAdRow[]>;
+  saveMarketingAdRow(row: MarketingAdRow): Promise<void>;
+  deleteMarketingAdRow(id: string): Promise<void>;
 }
 
 /**
@@ -903,6 +936,52 @@ export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
           .eq("workspace_id", workspaceId)
           .eq("id", id);
         if (error) throw new Error(describe(error, "Could not remove the sales campaign."));
+      });
+    },
+
+    // --- Marketing ad spend rows (Ad Spend & ROAS tracker) ---
+
+    async loadMarketingAdRows(): Promise<MarketingAdRow[]> {
+      const { data, error } = await client
+        .from("marketing_ad_rows")
+        .select("*")
+        .eq("workspace_id", workspaceId)
+        .order("period", { ascending: false })
+        .order("created_at", { ascending: true });
+      if (error) throw new Error(describe(error, "Could not load the ad spend rows."));
+      return asRows<MarketingAdRowDb>(data).map(marketingAdRowFromDb);
+    },
+
+    async saveMarketingAdRow(row: MarketingAdRow): Promise<void> {
+      await enqueue(workspaceId, async () => {
+        const { error } = await client.from("marketing_ad_rows").upsert(
+          {
+            id: row.id,
+            workspace_id: workspaceId,
+            parent_id: row.parentId ?? null,
+            period: row.period,
+            channel: row.channel,
+            label: row.label,
+            spend_hkd: row.spendHkd,
+            revenue_hkd: row.revenueHkd,
+            notes: row.notes ?? null,
+            created_at: row.createdAt,
+            updated_at: row.updatedAt,
+          },
+          { onConflict: "id" },
+        );
+        if (error) throw new Error(describe(error, "Could not save the ad spend row."));
+      });
+    },
+
+    async deleteMarketingAdRow(id: string): Promise<void> {
+      await enqueue(workspaceId, async () => {
+        const { error } = await client
+          .from("marketing_ad_rows")
+          .delete()
+          .eq("workspace_id", workspaceId)
+          .eq("id", id);
+        if (error) throw new Error(describe(error, "Could not remove the ad spend row."));
       });
     },
   };

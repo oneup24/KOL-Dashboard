@@ -8,6 +8,16 @@ export const formatHkd = (amount: number): string =>
   `$${amount.toLocaleString("en-US")}`;
 
 /**
+ * Returns a URL only when it is an http(s) link, so a rendered anchor can
+ * never run script through a `javascript:` value.
+ */
+export const safeExternalUrl = (raw?: string): string | undefined => {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
+};
+
+/**
  * Formats an ISO date as a short day, e.g. "10 Dec 2026".
  */
 export const formatDay = (iso?: string): string => {
