@@ -18,6 +18,7 @@ import {
   Boxes,
   CheckCircle2,
   Eye,
+  FileUp,
   MessageCircle,
   MessageCircleQuestion,
   ShieldAlert,
@@ -33,6 +34,7 @@ import CampaignTypeBadge, {
   campaignTypeOf,
 } from "@/components/shared/CampaignTypeBadge";
 import DepartmentBadge from "@/components/shared/DepartmentBadge";
+import DropInOnboardingDialog from "@/components/shared/DropInOnboardingDialog";
 import EmptyState from "@/components/shared/EmptyState";
 import SectionCard from "@/components/shared/SectionCard";
 import StatCard from "@/components/shared/StatCard";
@@ -116,6 +118,7 @@ const BossActionCenter = () => {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [askId, setAskId] = useState<string | null>(null);
   const [disputeId, setDisputeId] = useState<string | null>(null);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const today = todayIso();
 
   /** Drafts are the only records the boss can still change. */
@@ -651,12 +654,21 @@ const BossActionCenter = () => {
         title="Current Campaigns"
         description="Active and planned campaigns across Marketing & PR and Sales, with cost and income."
         action={
-          <Link
-            to="/campaigns/kol"
-            className="text-xs font-medium text-[#0066cc] hover:underline"
-          >
-            Open Marketing &amp; PR
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOnboardingOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#b9d7f5] text-[#0066cc] rounded-lg text-xs font-medium hover:bg-[#f2f8ff]"
+            >
+              <FileUp size={14} /> Drop PDF / Photo to Onboard
+            </button>
+            <Link
+              to="/campaigns/kol"
+              className="text-xs font-medium text-[#0066cc] hover:underline"
+            >
+              Open Marketing &amp; PR
+            </Link>
+          </div>
         }
       >
         {currentCampaigns.length === 0 ? (
@@ -995,6 +1007,10 @@ const BossActionCenter = () => {
           )}
         </SectionCard>
       </div>
+
+      {onboardingOpen ? (
+        <DropInOnboardingDialog onClose={() => setOnboardingOpen(false)} />
+      ) : null}
 
       {previewRecord ? (
         <DocumentPreviewDrawer

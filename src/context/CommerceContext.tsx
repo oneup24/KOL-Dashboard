@@ -83,6 +83,8 @@ interface CommerceContextValue {
   issueCreditNoteForOrder: (orderId: string) => SettlementRecord | null;
   adjustStock: (sku: string, warehouseId: string, delta: number) => void;
   addProduct: (input: NewCommerceProductInput) => CommerceProduct;
+  /** Updates an existing product in place, keeping its id, SKU and creation time. */
+  updateProduct: (sku: string, partial: Partial<CommerceProduct>) => void;
   getOrderById: (id: string) => CommerceOrder | undefined;
   /**
    * The status of the settlement behind an order, or null when there is none.
@@ -451,6 +453,44 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
     [repo],
   );
 
+  const updateProduct = useCallback(
+    (sku: string, partial: Partial<CommerceProduct>) => {
+      const key = sku.trim().toUpperCase();
+      const now = new Date().toISOString();
+      if (repo) {
+        const current = products.find((product) => product.sku === key);
+        if (current) {
+          const merged: CommerceProduct = {
+            ...current,
+            ...partial,
+            id: current.id,
+            sku: current.sku,
+            createdAt: current.createdAt,
+            updatedAt: now,
+          };
+          void repo.saveCommerceProduct(merged).catch((err: unknown) => {
+            scopeIssue(err, "Could not save the product.");
+          });
+        }
+      }
+      setProducts((prev) =>
+        prev.map((product) =>
+          product.sku === key
+            ? {
+                ...product,
+                ...partial,
+                id: product.id,
+                sku: product.sku,
+                createdAt: product.createdAt,
+                updatedAt: now,
+              }
+            : product,
+        ),
+      );
+    },
+    [products, repo],
+  );
+
   const getOrderById = useCallback(
     (id: string): CommerceOrder | undefined => orders.find((order) => order.id === id),
     [orders],
@@ -482,6 +522,7 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
       issueCreditNoteForOrder,
       adjustStock,
       addProduct,
+      updateProduct,
       getOrderById,
       getOrderSettlementStatus,
     }),
@@ -496,6 +537,7 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
       issueCreditNoteForOrder,
       adjustStock,
       addProduct,
+      updateProduct,
       getOrderById,
       getOrderSettlementStatus,
     ],

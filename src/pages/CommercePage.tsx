@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ClipboardList,
   Eye,
+  FileUp,
   Minus,
   Package,
   Plus,
@@ -16,6 +17,7 @@ import CommerceStatusBadge, { StockBadge } from "@/components/commerce/CommerceS
 import ConfirmConsequenceDialog from "@/components/commerce/ConfirmConsequenceDialog";
 import NewQuotationDialog from "@/components/commerce/NewQuotationDialog";
 import OrderPreviewModal from "@/components/commerce/OrderPreviewModal";
+import DropInOnboardingDialog from "@/components/shared/DropInOnboardingDialog";
 import EmptyState from "@/components/shared/EmptyState";
 import PageHeader from "@/components/shared/PageHeader";
 import SectionCard from "@/components/shared/SectionCard";
@@ -81,6 +83,7 @@ const CommercePage = () => {
   const [statusFilter, setStatusFilter] = useState<"all" | CommerceOrderStatus>("all");
   const [search, setSearch] = useState<string>("");
   const [dialogOpen, setDialogOpen] = useState<boolean>(false);
+  const [dropInOpen, setDropInOpen] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
@@ -266,14 +269,24 @@ const CommercePage = () => {
         title="Commerce"
         description="Products, multi-warehouse stock, and the quotation-to-invoice flow."
         actions={
-          <button
-            type="button"
-            onClick={() => setDialogOpen(true)}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800 w-full sm:w-auto"
-          >
-            <Plus size={16} />
-            New Quotation
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => setDropInOpen(true)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 w-full sm:w-auto"
+            >
+              <FileUp size={16} />
+              Import PDF / Photo
+            </button>
+            <button
+              type="button"
+              onClick={() => setDialogOpen(true)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800 w-full sm:w-auto"
+            >
+              <Plus size={16} />
+              New Quotation
+            </button>
+          </>
         }
       />
 
@@ -635,6 +648,8 @@ const CommercePage = () => {
       )}
 
       {dialogOpen ? <NewQuotationDialog onClose={() => setDialogOpen(false)} /> : null}
+
+      {dropInOpen ? <DropInOnboardingDialog onClose={() => setDropInOpen(false)} /> : null}
 
       {previewOrder ? (
         <OrderPreviewModal

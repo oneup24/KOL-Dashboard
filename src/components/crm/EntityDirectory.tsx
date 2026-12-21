@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import {
   Building2,
   ExternalLink,
+  FileUp,
   HeartPulse,
   Package,
   Pencil,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import EmptyState from "@/components/shared/EmptyState";
 import SectionCard from "@/components/shared/SectionCard";
+import DropInOnboardingDialog from "@/components/shared/DropInOnboardingDialog";
 import SmartImportDialog from "@/components/shared/SmartImportDialog";
 import EntityDetailDrawer from "@/components/crm/EntityDetailDrawer";
 import EntityDialog from "@/components/crm/EntityDialog";
@@ -89,6 +91,7 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
   const [poolPickerEntity, setPoolPickerEntity] = useState<CrmEntity | null>(null);
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [dropInOpen, setDropInOpen] = useState(false);
 
   /** The current pay period, e.g. "2026-12". */
   const currentMonth = useMemo(() => {
@@ -207,6 +210,15 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
           >
             <Upload size={16} /> Import Excel / CSV
           </button>
+          {type === "client" ? (
+            <button
+              type="button"
+              onClick={() => setDropInOpen(true)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-[#b9d7f5] text-[#0066cc] rounded-lg text-sm font-medium hover:bg-[#f2f8ff]"
+            >
+              <FileUp size={16} /> Import PDF / Photo
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => {
@@ -600,6 +612,10 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
 
       {importOpen ? (
         <SmartImportDialog kind={type} onClose={() => setImportOpen(false)} />
+      ) : null}
+
+      {dropInOpen && type === "client" ? (
+        <DropInOnboardingDialog onClose={() => setDropInOpen(false)} />
       ) : null}
     </div>
   );
