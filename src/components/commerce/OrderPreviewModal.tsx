@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { MessageCircle, Printer, Settings2, X } from "lucide-react";
+import { MessageCircle, Printer, Receipt, Settings2, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { useCommerce } from "@/context/CommerceContext";
 import { useCrmEntities } from "@/context/CrmEntitiesContext";
 import { useSettlements } from "@/context/SettlementsContext";
 import { BrandedDocumentPreview } from "@/components/shared/BrandedDocumentSheet";
@@ -31,10 +32,13 @@ const lineMargin = (price: number, cost: number): number =>
 const OrderPreviewModal = ({ order, onClose }: OrderPreviewModalProps) => {
   const uid = useId();
   const { documentProfile } = useAuth();
+  const { confirmSalesOrder, issueLockedInvoiceFromOrder } = useCommerce();
   const { getEntityById } = useCrmEntities();
   const { settlements } = useSettlements();
   const [view, setView] = useState<PreviewView>("client");
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -46,7 +50,49 @@ const OrderPreviewModal = ({ order, onClose }: OrderPreviewModalProps) => {
 
   useEffect(() => {
     setCustomValues({});
+    setActionNotice(null);
+    setActionError(null);
   }, [order.id]);
+
+  const canConvertToInvoice =
+    order.status !== "invoiced" && order.status !== "cancelled" && !order.settlementId;
+
+  const handleConvertToInvoice = () => {
+    setActionNotice(null);
+    setActionError(null);
+    if (!order.stockDeducted) {
+      const check = confirmSalesOrder(order.id);
+      if (!check.ok) {
+        const detail = check.shortages
+          .map(
+            (shortage) =>
+              shortage.sku +
+              " needs " +
+              String(shortage.required) +
+              ", " +
+              String(shortage.available) +
+              " available",
+          )
+          .join("; ");
+        setActionError(
+          detail
+            ? "Not enough stock to convert — " + detail + "."
+            : "This order cannot be converted to an invoice right now.",
+        );
+        return;
+      }
+    }
+    const created = issueLockedInvoiceFromOrder(order.id);
+    if (!created) {
+      setActionError("This order already has an invoice.");
+      return;
+    }
+    setActionNotice(
+      "Invoice " +
+        created.id +
+        " created — open Settlements or Client Drawer to print Invoice / Receipt PDF.",
+    );
+  };
 
   const template = documentProfile.templates.quotation;
   const entity = getEntityById(order.clientEntityId);
@@ -156,6 +202,16 @@ const OrderPreviewModal = ({ order, onClose }: OrderPreviewModalProps) => {
 
           {view === "client" ? (
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              {canConvertToInvoice ? (
+                <button
+                  type="button"
+                  onClick={handleConvertToInvoice}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#0066cc]/30 bg-[#eef5fd] px-3 py-1.5 text-xs font-medium text-[#0066cc] hover:bg-[#dcebfb]"
+                >
+                  <Receipt size={13} />
+                  Convert to Invoice
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -187,6 +243,17 @@ const OrderPreviewModal = ({ order, onClose }: OrderPreviewModalProps) => {
             </span>
           )}
         </div>
+
+        {actionError ? (
+          <div className="print-hidden border-b border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800 sm:px-6">
+            {actionError}
+          </div>
+        ) : null}
+        {actionNotice ? (
+          <div className="print-hidden border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-800 sm:px-6">
+            {actionNotice}
+          </div>
+        ) : null}
 
         {view === "client" ? (
           <div className="min-h-0 flex-1 overflow-y-auto bg-slate-100 px-2 py-4 sm:px-6">

@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
-import { Building2, Link2, Package, Upload, UserCog, UserPlus, Users } from "lucide-react";
-import EntityDirectory from "@/components/crm/EntityDirectory";
+import { Link2, Upload, UserPlus } from "lucide-react";
 import AddKolDialog from "@/components/kols/AddKolDialog";
 import KolFilters from "@/components/kols/KolFilters";
 import KolGrid from "@/components/kols/KolGrid";
@@ -9,21 +8,10 @@ import PageHeader from "@/components/shared/PageHeader";
 import SmartImportDialog from "@/components/shared/SmartImportDialog";
 import { useKol } from "@/context/KolContext";
 import { parseKolSourceInput } from "@/utils/kolUrl";
-import type { StoredEntityType } from "@/context/CrmEntitiesContext";
 import type { Kol, KolTier, Platform } from "@/types";
-
-type DepotTab = "kol" | StoredEntityType;
-
-const tabs: { id: DepotTab; label: string; icon: typeof Users }[] = [
-  { id: "kol", label: "KOLs", icon: Users },
-  { id: "client", label: "Clients", icon: Building2 },
-  { id: "supplier", label: "Suppliers", icon: Package },
-  { id: "staff", label: "Staff", icon: UserCog },
-];
 
 const KolsPage = () => {
   const { kols, findByHandle } = useKol();
-  const [tab, setTab] = useState<DepotTab>("kol");
   const [search, setSearch] = useState<string>("");
   const [platform, setPlatform] = useState<Platform | "All">("All");
   const [niche, setNiche] = useState<string>("All");
@@ -96,36 +84,11 @@ const KolsPage = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="CRM"
-        description="One directory for every counterparty — creators, clients, suppliers and staff."
+        title="KOLs"
+        description="Creator database — quick-add by link or @handle, filter by platform, niche, tier and custom lists."
       />
 
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              aria-pressed={active}
-              className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border transition-colors ${
-                active
-                  ? "bg-slate-900 text-white border-slate-900"
-                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              <Icon size={16} />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {tab === "kol" ? (
-        <>
-          <div className="rounded-xl border border-slate-200 bg-white p-3">
+      <div className="rounded-xl border border-slate-200 bg-white p-3">
             <label
               htmlFor="kol-quick-add"
               className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold"
@@ -206,13 +169,9 @@ const KolsPage = () => {
               }}
             />
           ) : null}
-          {importOpen ? (
-            <SmartImportDialog kind="kol" onClose={() => setImportOpen(false)} />
-          ) : null}
-        </>
-      ) : (
-        <EntityDirectory type={tab} />
-      )}
+      {importOpen ? (
+        <SmartImportDialog kind="kol" onClose={() => setImportOpen(false)} />
+      ) : null}
     </div>
   );
 };

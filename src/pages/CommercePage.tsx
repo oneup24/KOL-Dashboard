@@ -25,7 +25,13 @@ import PageHeader from "@/components/shared/PageHeader";
 import SectionCard from "@/components/shared/SectionCard";
 import StatCard from "@/components/shared/StatCard";
 import { useCommerce } from "@/context/CommerceContext";
-import { isLowStock, stockIn, totalStock, warehouseName } from "@/utils/commerceRules";
+import {
+  isLowStock,
+  orderHasInventoryItems,
+  stockIn,
+  totalStock,
+  warehouseName,
+} from "@/utils/commerceRules";
 import { formatHkd } from "@/utils/format";
 import type { CommerceOrder, CommerceOrderStatus, KpiStat } from "@/types";
 
@@ -187,6 +193,7 @@ const CommercePage = () => {
         if (!needle) return true;
         return (
           order.id.toLowerCase().includes(needle) ||
+          (order.referenceNo?.toLowerCase().includes(needle) ?? false) ||
           order.clientName.toLowerCase().includes(needle) ||
           order.lineItems.some((item) => item.sku.toLowerCase().includes(needle))
         );
@@ -199,6 +206,8 @@ const CommercePage = () => {
     setError(null);
     setNotice(null);
     if (action === "confirm_sales_order") {
+      const targetOrder = getOrderById(orderId);
+      const hasInventory = targetOrder ? orderHasInventoryItems(targetOrder.lineItems) : true;
       const result = confirmSalesOrder(orderId);
       if (!result.ok) {
         const detail = result.shortages
@@ -219,7 +228,11 @@ const CommercePage = () => {
         );
         return;
       }
-      setNotice("Sales order confirmed and stock deducted.");
+      setNotice(
+        hasInventory
+          ? "Sales order confirmed and stock deducted."
+          : "Order confirmed (non-inventory / service — no stock deducted).",
+      );
       return;
     }
 
@@ -402,10 +415,11 @@ const CommercePage = () => {
                     <tr key={order.id} className="border-b border-slate-50 last:border-0">
                       <td className="px-4 py-3">
                         <p className="font-medium text-slate-900 whitespace-nowrap tabular-nums">
-                          {order.id}
+                          {order.referenceNo || order.id}
                         </p>
                         <p className="text-xs text-slate-500">
                           {order.orderType === "quotation" ? "Quotation" : "Sales order"}
+                          {order.referenceNo ? " · " + order.id : ""}
                         </p>
                       </td>
                       <td className="px-4 py-3 text-slate-700">{order.clientName}</td>
@@ -481,6 +495,38 @@ const CommercePage = () => {
                               <RotateCcw size={14} />
                               Revert to Draft
                             </button>
+                          ) : !orderHasInventoryItems(order.lineItems) &&
+                            order.status !== "cancelled" &&
+                            !order.settlementId ? (
+                            <>
+                              {!order.stockDeducted ? (
+                                <button
+                                  type="button"
+                                  onClick={() => runConfirmedAction(order.id, "confirm_sales_order")}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-200 text-slate-700 text-xs font-medium rounded-lg hover:border-slate-400"
+                                >
+                                  <CheckCircle2 size={14} />
+                                  Confirm Order
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!order.stockDeducted) {
+                                    const check = confirmSalesOrder(order.id);
+                                    if (!check.ok) {
+                                      setError("Could not confirm this order.");
+                                      return;
+                                    }
+                                  }
+                                  runConfirmedAction(order.id, "issue_locked_invoice");
+                                }}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#0066cc] text-white text-xs font-medium rounded-lg hover:bg-[#0052a3]"
+                              >
+                                <Receipt size={14} />
+                                Convert to Invoice
+                              </button>
+                            </>
                           ) : order.stockDeducted ? (
                             <>
                               <button

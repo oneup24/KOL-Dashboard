@@ -94,10 +94,28 @@ export interface StockShortage {
 export type StockCheck = { ok: true } | { ok: false; shortages: StockShortage[] };
 
 /**
- * Whether an order can be fulfilled from one warehouse.
+ * True for imported / service lines that carry no warehouse stock.
  *
- * Checked BEFORE anything is deducted or confirmed, so a shortage stops the
- * order instead of silently driving stock negative.
+ * Document Inbox imports use "IMPORTED" and optional service catalogue rows
+ * use the "SVC-" prefix — neither exists in physical inventory, so confirming
+ * or reverting them must not block on or mutate warehouse stock counts.
+ */
+export const isNonInventorySku = (sku: string): boolean => {
+  const normalized = sku.trim().toUpperCase();
+  return normalized === "IMPORTED" || normalized.startsWith("SVC-");
+};
+
+/** True when at least one line item draws from physical warehouse inventory. */
+export const orderHasInventoryItems = (items: CommerceLineItem[]): boolean =>
+  items.some((item) => !isNonInventorySku(item.sku));
+
+/**
+ * Checks whether the warehouse can cover every line of an order.
+ *
+ * Quantities are summed per SKU first, then compared to the stock on hand in
+ * that single warehouse. Non-inventory / service lines are skipped. The
+ * shortage list lets the UI say exactly what is missing so the operator can
+ * restock or shrink the order instead of silently driving stock negative.
  */
 export const canDeductStock = (
   products: CommerceProduct[],
@@ -113,6 +131,7 @@ export const canDeductStock = (
    */
   const requiredBySku = new Map<string, { required: number; name: string }>();
   for (const item of items) {
+    if (isNonInventorySku(item.sku)) continue;
     const quantity = Math.max(0, item.quantity);
     const current = requiredBySku.get(item.sku);
     if (current) {
@@ -148,6 +167,7 @@ export const applyStockDeduction = (
 ): CommerceProduct[] => {
   const requiredBySku = new Map<string, number>();
   for (const item of items) {
+    if (isNonInventorySku(item.sku)) continue;
     const quantity = Math.max(0, item.quantity);
     requiredBySku.set(item.sku, (requiredBySku.get(item.sku) ?? 0) + quantity);
   }
@@ -186,6 +206,7 @@ export const restoreStockDeduction = (
 ): CommerceProduct[] => {
   const requiredBySku = new Map<string, number>();
   for (const item of items) {
+    if (isNonInventorySku(item.sku)) continue;
     const quantity = Math.max(0, item.quantity);
     requiredBySku.set(item.sku, (requiredBySku.get(item.sku) ?? 0) + quantity);
   }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Building2,
+  CheckCircle2,
   ExternalLink,
   Mail,
   MessageCircle,
@@ -8,6 +9,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  Receipt,
   UserCog,
   X,
 } from "lucide-react";
@@ -80,12 +82,54 @@ const isOverdue = (record: SettlementRecord): boolean =>
  */
 const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) => {
   const { getEntityById } = useCrmEntities();
-  const { settlements, toggleSettlementVerified } = useSettlements();
-  const { orders, toggleOrderVerified } = useCommerce();
+  const { settlements, toggleSettlementVerified, markPaid } = useSettlements();
+  const { orders, toggleOrderVerified, confirmSalesOrder, issueLockedInvoiceFromOrder } =
+    useCommerce();
   const [editOpen, setEditOpen] = useState(false);
   const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [previewSettlementId, setPreviewSettlementId] = useState<string | null>(null);
+  const [docNotice, setDocNotice] = useState<string | null>(null);
+  const [docError, setDocError] = useState<string | null>(null);
+
+  const convertOrderToInvoice = (orderId: string) => {
+    setDocNotice(null);
+    setDocError(null);
+    const target = orders.find((candidate) => candidate.id === orderId);
+    if (!target) return;
+    if (!target.stockDeducted) {
+      const check = confirmSalesOrder(orderId);
+      if (!check.ok) {
+        const detail = check.shortages
+          .map(
+            (shortage) =>
+              shortage.sku +
+              " needs " +
+              String(shortage.required) +
+              ", " +
+              String(shortage.available) +
+              " available",
+          )
+          .join("; ");
+        setDocError(
+          detail
+            ? "Not enough stock to convert — " + detail + "."
+            : "This order cannot be converted right now.",
+        );
+        return;
+      }
+    }
+    const created = issueLockedInvoiceFromOrder(orderId);
+    if (!created) {
+      setDocError("This order already has an invoice.");
+      return;
+    }
+    setDocNotice(
+      "Invoice " +
+        created.id +
+        " created in Invoices & Settlements — click PDF / Print or Mark Paid for Receipt.",
+    );
+  };
 
   // Read the live record so an edit inside the drawer shows up immediately.
   const live = getEntityById(entity.id) ?? entity;
@@ -608,6 +652,17 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
                                 已導入
                               </span>
                             </label>
+                            {order.status !== "invoiced" &&
+                            order.status !== "cancelled" &&
+                            !order.settlementId ? (
+                              <button
+                                type="button"
+                                onClick={() => convertOrderToInvoice(order.id)}
+                                className="inline-flex items-center gap-1 rounded-md bg-[#0066cc] px-2 py-1 text-[11px] font-medium text-white hover:bg-[#0055ad]"
+                              >
+                                <Receipt size={12} /> To Invoice
+                              </button>
+                            ) : null}
                           </div>
                         </div>
                       </li>
@@ -615,6 +670,16 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
                   })}
                 </ul>
               )}
+              {docError ? (
+                <p className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                  {docError}
+                </p>
+              ) : null}
+              {docNotice ? (
+                <p className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                  {docNotice}
+                </p>
+              ) : null}
             </section>
           ) : null}
 
@@ -779,6 +844,25 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
                                 已導入
                               </span>
                             </label>
+                            {record.category === "client_invoice" &&
+                            (record.status === "approved" ||
+                              record.status === "locked" ||
+                              record.status === "synced_to_xero") ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDocError(null);
+                                  markPaid(record.id);
+                                  setDocNotice(
+                                    (record.referenceId || record.id) +
+                                      " marked Paid — click PDF / Print for Official Receipt.",
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                              >
+                                <CheckCircle2 size={12} /> Mark Paid
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               onClick={() => setPreviewSettlementId(record.id)}

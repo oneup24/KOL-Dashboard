@@ -9,6 +9,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { useSheets } from "@/context/SheetsContext";
+import { isSupabaseConfigured } from "@/lib/supabase";
 
 /** "just now" / "4 min ago" / "2 hr ago" / "3 days ago". */
 const relativeTime = (iso?: string): string => {
@@ -52,6 +53,9 @@ const SyncBanner = () => {
   const syncing = status === "loading" || status === "syncing";
   // The generic sync error is only shown when there is no more specific one.
   const genericError = status === "error" && !writeFailed;
+
+  // Supabase is the system of record when configured; SupabaseSyncBanner owns sync notices.
+  if (isSupabaseConfigured) return null;
 
   const stripClass =
     "flex items-center gap-2 rounded-lg border px-3 py-2 text-xs leading-5";
