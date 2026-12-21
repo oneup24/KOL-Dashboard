@@ -1,5 +1,7 @@
 import { isSupabaseConfigured, supabase, supabaseUrl } from "@/lib/supabase";
 import type {
+  DocumentBlockType,
+  DocumentHeaderStyle,
   DocumentInboxType,
   ExtractedClient,
   ExtractedCompanyProfile,
@@ -113,6 +115,58 @@ const normalizeContacts = (raw: unknown): ExtractedContact[] => {
     contacts.push(contact);
   }
   return contacts;
+};
+
+const HEADER_STYLE_VALUES: DocumentHeaderStyle[] = ["split", "centered", "banner"];
+const DETECTED_BLOCK_VALUES: DocumentBlockType[] = [
+  "header",
+  "bill_to",
+  "custom_fields",
+  "line_items",
+  "totals",
+  "bank_details",
+  "terms",
+  "signature",
+  "paid_stamp",
+];
+
+const normalizeDetectedBlocks = (raw: unknown): DocumentBlockType[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const blocks: DocumentBlockType[] = [];
+  for (const entry of raw) {
+    if (blocks.length >= 12) break;
+    if (typeof entry !== "string") continue;
+    const value = entry.trim().toLowerCase();
+    if (!(DETECTED_BLOCK_VALUES as string[]).includes(value)) continue;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    blocks.push(value as DocumentBlockType);
+  }
+  return blocks.length > 0 ? blocks : undefined;
+};
+
+const normalizeSuggestedFields = (
+  raw: unknown,
+): { label: string; defaultValue?: string }[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const fields: { label: string; defaultValue?: string }[] = [];
+  for (const entry of raw) {
+    if (fields.length >= 12) break;
+    const row = asRecord(entry);
+    if (!row) continue;
+    const label = asString(row.label)?.slice(0, 80);
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const field: { label: string; defaultValue?: string } = { label };
+    const defaultValue = asString(row.defaultValue)?.slice(0, 200);
+    if (defaultValue) field.defaultValue = defaultValue;
+    fields.push(field);
+  }
+  return fields.length > 0 ? fields : undefined;
 };
 
 const normalizeLineItems = (raw: unknown): ExtractedLineItem[] => {
@@ -311,7 +365,16 @@ const normalizeData = (raw: unknown): ExtractedOnboardingData => {
   const profileRow = record ? asRecord(record.companyProfile) : null;
   if (profileRow) {
     const profile: ExtractedCompanyProfile = {};
-    const keys: (keyof ExtractedCompanyProfile)[] = [
+    type StringProfileKey =
+      | "brandName"
+      | "address"
+      | "phone"
+      | "email"
+      | "bankName"
+      | "accountName"
+      | "accountRef"
+      | "paymentTerms";
+    const keys: StringProfileKey[] = [
       "brandName",
       "address",
       "phone",
@@ -325,6 +388,20 @@ const normalizeData = (raw: unknown): ExtractedOnboardingData => {
       const value = asString(profileRow[key]);
       if (value) profile[key] = value;
     }
+    const accent = asString(profileRow.accentColor);
+    if (accent && /^#[0-9a-fA-F]{6}$/.test(accent)) profile.accentColor = accent;
+    const headerStyle = asString(profileRow.headerStyle)?.toLowerCase() ?? "";
+    if ((HEADER_STYLE_VALUES as string[]).includes(headerStyle)) {
+      profile.headerStyle = headerStyle as DocumentHeaderStyle;
+    }
+    if (typeof profileRow.terms === "string") {
+      const terms = profileRow.terms.replace(/\r\n/g, "\n").trim();
+      if (terms) profile.terms = terms.slice(0, 3000);
+    }
+    const detectedBlocks = normalizeDetectedBlocks(profileRow.detectedBlocks);
+    if (detectedBlocks) profile.detectedBlocks = detectedBlocks;
+    const suggestedFields = normalizeSuggestedFields(profileRow.suggestedCustomFields);
+    if (suggestedFields) profile.suggestedCustomFields = suggestedFields;
     if (Object.keys(profile).length > 0) companyProfile = profile;
   }
 

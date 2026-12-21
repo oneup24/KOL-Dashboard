@@ -12,7 +12,9 @@ import {
   Plus,
   Receipt,
   RotateCcw,
+  Settings2,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import CommerceStatusBadge, { StockBadge } from "@/components/commerce/CommerceStatusBadge";
 import ConfirmConsequenceDialog from "@/components/commerce/ConfirmConsequenceDialog";
 import NewQuotationDialog from "@/components/commerce/NewQuotationDialog";
@@ -270,6 +272,13 @@ const CommercePage = () => {
         description="Products, multi-warehouse stock, and the quotation-to-invoice flow."
         actions={
           <>
+            <Link
+              to="/settings"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-50 w-full sm:w-auto"
+            >
+              <Settings2 size={16} />
+              Templates
+            </Link>
             <button
               type="button"
               onClick={() => setDropInOpen(true)}

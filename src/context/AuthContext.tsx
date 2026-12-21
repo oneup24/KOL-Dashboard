@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { stores as defaultStores } from "@/data/stores";
-import { clearLocalTenantData } from "@/lib/localData";
+import { clearLocalTenantData, DOCUMENT_PROFILE_KEY } from "@/lib/localData";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import {
   getActiveWorkspaceId,
@@ -17,8 +17,13 @@ import {
   useActiveWorkspaceId,
   writeActiveWorkspaceId,
 } from "@/lib/workspaceStore";
+import {
+  defaultDocumentProfile,
+  normalizeDocumentProfile,
+} from "@/utils/documentTemplates";
 import type {
   Store,
+  WorkspaceDocumentProfile,
   WorkspaceRole,
   WorkspaceSettings,
   WorkspaceSummary,
@@ -67,6 +72,8 @@ export interface AuthContextValue {
   brandName: string;
   /** The active workspace pickup branches (empty when none are set). */
   workspaceStores: Store[];
+  /** The active workspace Document Template Studio profile. */
+  documentProfile: WorkspaceDocumentProfile;
   /**
    * Signs in with an email and a password.
    *
@@ -94,6 +101,8 @@ export interface AuthContextValue {
    * Returns null on success, or a message to show.
    */
   updateWorkspaceSettings: (settings: WorkspaceSettings) => Promise<string | null>;
+  /** Saves the Document Template Studio profile to the workspace or this browser. */
+  updateDocumentProfile: (profile: WorkspaceDocumentProfile) => Promise<string | null>;
   /** Signs out and clears the active workspace. */
   signOut: () => Promise<void>;
   /** Points the dashboard at another workspace the user belongs to. */
@@ -113,6 +122,7 @@ interface WorkspaceRow {
   slug: string;
   brand_name: string | null;
   stores: unknown;
+  document_profile: unknown;
 }
 
 /** Narrows a jsonb stores value to the branches the UI can render. */
@@ -157,12 +167,34 @@ const writeLocalSettings = (settings: WorkspaceSettings): void => {
   }
 };
 
+const readLocalDocumentProfile = (brandName?: string): WorkspaceDocumentProfile => {
+  if (typeof window === "undefined") return defaultDocumentProfile(brandName);
+  try {
+    const raw = window.localStorage.getItem(DOCUMENT_PROFILE_KEY);
+    if (!raw) return defaultDocumentProfile(brandName);
+    return normalizeDocumentProfile(JSON.parse(raw), brandName);
+  } catch {
+    return defaultDocumentProfile(brandName);
+  }
+};
+
+const writeLocalDocumentProfile = (profile: WorkspaceDocumentProfile): void => {
+  try {
+    window.localStorage.setItem(DOCUMENT_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    /* storage unavailable — the profile holds for this session only */
+  }
+};
+
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [ready, setReady] = useState<boolean>(false);
   const [workspacesLoading, setWorkspacesLoading] = useState<boolean>(false);
   const [localSettings, setLocalSettings] = useState<WorkspaceSettings>(readLocalSettings);
+  const [localDocumentProfile, setLocalDocumentProfile] = useState<WorkspaceDocumentProfile>(() =>
+    readLocalDocumentProfile(readLocalSettings().brandName),
+  );
   const activeWorkspaceId = useActiveWorkspaceId();
 
   /**
@@ -194,7 +226,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     const workspaceResult = await supabase
       .from("workspaces")
-      .select("id, name, slug, brand_name, stores")
+      .select("id, name, slug, brand_name, stores, document_profile")
       .in(
         "id",
         memberships.map((m) => m.workspace_id),
@@ -217,6 +249,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         role: (membership.role as WorkspaceRole) ?? "member",
         brandName: workspace?.brand_name ?? undefined,
         stores: readStores(workspace?.stores),
+        documentProfile: normalizeDocumentProfile(
+          workspace?.document_profile,
+          workspace?.brand_name ?? workspace?.name,
+        ),
       };
     });
     setWorkspaces(list);
@@ -381,9 +417,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     writeActiveWorkspaceId(null);
     // A shared browser must not keep the previous workspace's records.
     clearLocalTenantData();
+    setLocalDocumentProfile(defaultDocumentProfile(localSettings.brandName));
     setWorkspaces([]);
     setSession(null);
-  }, []);
+  }, [localSettings.brandName]);
 
   const setActiveWorkspaceId = useCallback((workspaceId: string) => {
     writeActiveWorkspaceId(workspaceId);
@@ -415,6 +452,42 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const workspaceStores =
     mode === "local" ? localSettings.stores : (activeWorkspace?.stores ?? []);
 
+  const documentProfile = useMemo<WorkspaceDocumentProfile>(
+    () =>
+      mode === "local"
+        ? localDocumentProfile
+        : activeWorkspace?.documentProfile ?? defaultDocumentProfile(brandName),
+    [mode, localDocumentProfile, activeWorkspace, brandName],
+  );
+
+  const updateDocumentProfile = useCallback(
+    async (profile: WorkspaceDocumentProfile): Promise<string | null> => {
+      const next = normalizeDocumentProfile(profile, brandName);
+      if (mode === "local" || !supabase) {
+        setLocalDocumentProfile(next);
+        writeLocalDocumentProfile(next);
+        return null;
+      }
+      if (!activeWorkspaceId) {
+        return "This account has no workspace yet — create one first.";
+      }
+      const { error } = await supabase
+        .from("workspaces")
+        .update({ document_profile: next })
+        .eq("id", activeWorkspaceId);
+      if (error) return error.message;
+      setWorkspaces((prev) =>
+        prev.map((workspace) =>
+          workspace.id === activeWorkspaceId
+            ? { ...workspace, documentProfile: next }
+            : workspace,
+        ),
+      );
+      return null;
+    },
+    [activeWorkspaceId, brandName, mode],
+  );
+
   const value = useMemo(
     () => ({
       mode,
@@ -426,10 +499,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       email: session?.user?.email ?? null,
       brandName,
       workspaceStores,
+      documentProfile,
       signInWithPassword,
       signUpWithPassword,
       createWorkspace,
       updateWorkspaceSettings,
+      updateDocumentProfile,
       signOut,
       setActiveWorkspaceId,
     }),
@@ -443,6 +518,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       activeRole,
       brandName,
       workspaceStores,
+      documentProfile,
+      updateDocumentProfile,
       signInWithPassword,
       signUpWithPassword,
       createWorkspace,

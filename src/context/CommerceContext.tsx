@@ -42,6 +42,10 @@ export interface NewCommerceOrderInput {
   warehouseId: string;
   /** SKU + quantity. Price and cost are snapshotted from the product now. */
   lines: { sku: string; quantity: number }[];
+  /** Document reference, e.g. QM25-017. */
+  referenceNo?: string;
+  /** Issue date, YYYY-MM-DD. */
+  issueDate?: string;
   notes?: string;
 }
 
@@ -296,6 +300,8 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
         costHkd: totals.costHkd,
         stockDeducted: false,
         notes: input.notes?.trim() || undefined,
+        referenceNo: input.referenceNo?.trim() || undefined,
+        issueDate: input.issueDate?.trim() || undefined,
         createdAt: now,
         updatedAt: now,
       };

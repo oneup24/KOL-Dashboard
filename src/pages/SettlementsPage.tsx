@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Eye,
+  FileText,
   LayoutList,
   Lock,
   MessageCircle,
@@ -13,13 +14,16 @@ import {
   RefreshCw,
   Rows3,
   Send,
+  Settings2,
   ShieldAlert,
   Wallet,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import AskQuestionDialog from "@/components/settlements/AskQuestionDialog";
 import DisputeDialog from "@/components/settlements/DisputeDialog";
 import DocumentPreviewDrawer from "@/components/settlements/DocumentPreviewDrawer";
 import SettlementDialog from "@/components/settlements/SettlementDialog";
+import BrandedDocumentModal from "@/components/shared/BrandedDocumentModal";
 import SettlementStatusBadge from "@/components/shared/SettlementStatusBadge";
 import EmptyState from "@/components/shared/EmptyState";
 import PageHeader from "@/components/shared/PageHeader";
@@ -136,6 +140,7 @@ const SettlementsPage = () => {
   const [view, setView] = useState<ViewMode>("cards");
   const [groupBy, setGroupBy] = useState<GroupBy>("none");
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [brandedId, setBrandedId] = useState<string | null>(null);
   const [askId, setAskId] = useState<string | null>(null);
   const [disputeId, setDisputeId] = useState<string | null>(null);
 
@@ -215,6 +220,10 @@ const SettlementsPage = () => {
   const previewRecord = useMemo(
     () => settlements.find((s) => s.id === previewId) ?? null,
     [settlements, previewId],
+  );
+  const brandedRecord = useMemo(
+    () => settlements.find((s) => s.id === brandedId) ?? null,
+    [settlements, brandedId],
   );
   const askRecord = useMemo(
     () => settlements.find((s) => s.id === askId) ?? null,
@@ -408,6 +417,16 @@ const SettlementsPage = () => {
         >
           <Eye size={14} /> Preview
         </button>
+
+        {s.category === "client_invoice" ? (
+          <button
+            type="button"
+            onClick={() => setBrandedId(s.id)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+          >
+            <FileText size={14} /> PDF
+          </button>
+        ) : null}
 
         {s.status === "draft" ? (
           <button
@@ -618,6 +637,12 @@ const SettlementsPage = () => {
         description="Every payment in and out, from draft to paid."
         actions={
           <>
+            <Link
+              to="/settings"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50"
+            >
+              <Settings2 size={16} /> Templates
+            </Link>
             <button
               type="button"
               onClick={() => {
@@ -892,6 +917,13 @@ const SettlementsPage = () => {
         <DocumentPreviewDrawer
           settlement={previewRecord}
           onClose={() => setPreviewId(null)}
+        />
+      ) : null}
+
+      {brandedRecord ? (
+        <BrandedDocumentModal
+          settlement={brandedRecord}
+          onClose={() => setBrandedId(null)}
         />
       ) : null}
 

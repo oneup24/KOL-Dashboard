@@ -24,6 +24,7 @@ import { isDashboardGated } from "@/components/layout/dashboardAccess";
 import PageHeader from "@/components/shared/PageHeader";
 import SectionCard from "@/components/shared/SectionCard";
 import XeroSyncCard from "@/components/settings/XeroSyncCard";
+import DocumentTemplateCard from "@/components/settings/DocumentTemplateCard";
 import type { Store } from "@/types";
 
 /** A branch id derived from its name, unique against the branches already held. */
@@ -393,6 +394,8 @@ const SettingsPage = () => {
           </div>
         </div>
       </SectionCard>
+
+      <DocumentTemplateCard />
 
       {!isDashboardGated() ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">

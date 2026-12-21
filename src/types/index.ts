@@ -294,6 +294,73 @@ export interface ExtractedInvoice {
   lineItems?: ExtractedLineItem[];
 }
 
+export type BrandedDocKind = "quotation" | "invoice" | "receipt";
+
+export type DocumentHeaderStyle = "split" | "centered" | "banner";
+
+export type DocumentBlockType =
+  | "header"
+  | "bill_to"
+  | "custom_fields"
+  | "line_items"
+  | "totals"
+  | "bank_details"
+  | "terms"
+  | "signature"
+  | "paid_stamp"
+  | "custom_text";
+
+export interface DocumentBlock {
+  id: string;
+  type: DocumentBlockType;
+  label: string;
+  visible: boolean;
+  /** Used when type === "custom_text" (e.g. Remarks / Scope / Payment Note). */
+  content?: string;
+}
+
+export interface DocumentCustomField {
+  id: string;
+  label: string;
+  defaultValue: string;
+}
+
+export interface DocumentTypeTemplateConfig {
+  /** Bilingual or EN title shown in header, e.g. "QUOTATION 報價單". */
+  title: string;
+  /** Default document reference prefix, e.g. "QM25-", "INV-", "REC-". */
+  prefix: string;
+  /** Optional subtitle/validity line. */
+  noteLine?: string;
+  /** Terms & Conditions content rendered by the "terms" block. */
+  terms: string;
+  /** Visual header style (can be auto-detected from old document). */
+  headerStyle: DocumentHeaderStyle;
+  /** Ordered drag-and-drop blocks driving both live preview and printed PDF. */
+  blocks: DocumentBlock[];
+  /** Custom metadata fields rendered by the "custom_fields" block. */
+  customFields: DocumentCustomField[];
+}
+
+export interface WorkspaceDocumentProfile {
+  companyName?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  website?: string;
+  brNo?: string;
+  accentColor?: string;
+  /** Client-side canvas resized data URL (<= 60 KB). */
+  logoDataUrl?: string;
+  /** Client-side canvas resized company chop/stamp data URL (<= 60 KB). */
+  chopDataUrl?: string;
+  bankName?: string;
+  accountName?: string;
+  accountNumber?: string;
+  fpsId?: string;
+  templates: Record<BrandedDocKind, DocumentTypeTemplateConfig>;
+}
+
 export interface ExtractedCompanyProfile {
   brandName?: string;
   address?: string;
@@ -303,6 +370,11 @@ export interface ExtractedCompanyProfile {
   accountName?: string;
   accountRef?: string;
   paymentTerms?: string;
+  accentColor?: string;
+  headerStyle?: DocumentHeaderStyle;
+  terms?: string;
+  detectedBlocks?: DocumentBlockType[];
+  suggestedCustomFields?: { label: string; defaultValue?: string }[];
 }
 
 export interface ExtractedOnboardingData {
@@ -310,6 +382,33 @@ export interface ExtractedOnboardingData {
   products: ExtractedProduct[];
   invoices: ExtractedInvoice[];
   companyProfile?: ExtractedCompanyProfile;
+}
+
+/** One line on a client-facing branded A4 document (never carries cost). */
+export interface BrandedDocumentLine {
+  name: string;
+  description?: string;
+  quantity: number;
+  unitPriceHkd: number;
+  amountHkd?: number;
+}
+
+/** Data rendered by BrandedDocumentSheet for previews and printed A4 PDFs. */
+export interface BrandedDocumentData {
+  kind: BrandedDocKind;
+  referenceNo: string;
+  issueDate?: string;
+  dueDate?: string;
+  clientName: string;
+  clientContact?: string;
+  clientPhone?: string;
+  clientEmail?: string;
+  clientAddress?: string;
+  lineItems: BrandedDocumentLine[];
+  totalHkd: number;
+  paid?: boolean;
+  paidDate?: string;
+  customValues: Record<string, string>;
 }
 
 export interface DocumentLineItem {
@@ -888,6 +987,8 @@ export interface WorkspaceSummary {
   brandName?: string;
   /** The pickup branches this workspace offers. Empty until Step 0 fills it. */
   stores?: Store[];
+  /** Document Template Studio settings for this workspace. */
+  documentProfile?: WorkspaceDocumentProfile;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { Plus, Trash2, X } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 import { useCommerce } from "@/context/CommerceContext";
 import { useCrmEntities } from "@/context/CrmEntitiesContext";
 import { computeOrderTotals, stockIn, warehouseName } from "@/utils/commerceRules";
@@ -8,6 +9,8 @@ import type { CommerceLineItem, CrmEntity } from "@/types";
 
 interface NewQuotationDialogProps {
   onClose: () => void;
+  /** Pre-selects a client when raised from the client drawer. */
+  initialClientId?: string;
 }
 
 interface DraftLine {
@@ -28,18 +31,26 @@ const emptyLine: DraftLine = { sku: "", quantity: "1" };
  * catalogue at this moment — the context snapshots them onto the order, which
  * is why a later price change never rewrites a quotation already sent.
  */
-const NewQuotationDialog = ({ onClose }: NewQuotationDialogProps) => {
+const NewQuotationDialog = ({ onClose, initialClientId }: NewQuotationDialogProps) => {
+  const { documentProfile } = useAuth();
   const { products, warehouses, createOrder } = useCommerce();
-  const { getByType } = useCrmEntities();
+  const { getByType, getEntityById } = useCrmEntities();
   const uid = useId();
 
-  const clients = useMemo<CrmEntity[]>(
-    () => getByType("client").filter((entity) => entity.status === "active"),
-    [getByType],
-  );
+  const clients = useMemo<CrmEntity[]>(() => {
+    const active = getByType("client").filter((entity) => entity.status === "active");
+    if (!initialClientId || active.some((entity) => entity.id === initialClientId)) {
+      return active;
+    }
+    const initial = getEntityById(initialClientId);
+    return initial ? [initial, ...active] : active;
+  }, [getByType, getEntityById, initialClientId]);
 
-  const [clientId, setClientId] = useState<string>("");
+  const [clientId, setClientId] = useState<string>(initialClientId ?? "");
   const [warehouseId, setWarehouseId] = useState<string>(warehouses[0]?.id ?? "");
+  const [referenceNo, setReferenceNo] = useState<string>(
+    documentProfile.templates.quotation.prefix,
+  );
   const [lines, setLines] = useState<DraftLine[]>([{ ...emptyLine }]);
   const [notes, setNotes] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
@@ -109,6 +120,7 @@ const NewQuotationDialog = ({ onClose }: NewQuotationDialogProps) => {
       warehouseId,
       lines: pricedLines.map((line) => ({ sku: line.sku, quantity: line.quantity })),
       notes: notes.trim() || undefined,
+      referenceNo: referenceNo.trim() || undefined,
     });
     onClose();
   };
@@ -179,6 +191,23 @@ const NewQuotationDialog = ({ onClose }: NewQuotationDialogProps) => {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label
+                htmlFor={uid + "-reference"}
+                className="block text-xs font-medium text-slate-600 mb-1"
+              >
+                Reference No.
+              </label>
+              <input
+                id={uid + "-reference"}
+                type="text"
+                value={referenceNo}
+                onChange={(event) => setReferenceNo(event.target.value)}
+                placeholder={documentProfile.templates.quotation.prefix + "001"}
+                className={inputClass}
+              />
             </div>
           </div>
 

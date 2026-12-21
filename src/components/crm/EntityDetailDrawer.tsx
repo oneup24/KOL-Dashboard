@@ -6,12 +6,16 @@ import {
   MessageCircle,
   Package,
   Pencil,
+  Plus,
+  Printer,
   UserCog,
   X,
 } from "lucide-react";
 import CommerceStatusBadge from "@/components/commerce/CommerceStatusBadge";
+import NewQuotationDialog from "@/components/commerce/NewQuotationDialog";
 import OrderPreviewModal from "@/components/commerce/OrderPreviewModal";
 import EntityDialog from "@/components/crm/EntityDialog";
+import BrandedDocumentModal from "@/components/shared/BrandedDocumentModal";
 import SettlementStatusBadge from "@/components/shared/SettlementStatusBadge";
 import { useCommerce } from "@/context/CommerceContext";
 import { useCrmEntities, type StoredEntityType } from "@/context/CrmEntitiesContext";
@@ -80,6 +84,8 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
   const { orders, toggleOrderVerified } = useCommerce();
   const [editOpen, setEditOpen] = useState(false);
   const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const [previewSettlementId, setPreviewSettlementId] = useState<string | null>(null);
 
   // Read the live record so an edit inside the drawer shows up immediately.
   const live = getEntityById(entity.id) ?? entity;
@@ -88,14 +94,22 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
   const meta = typeMeta[kind];
   const Icon = meta.icon;
 
-  // Escape closes the drawer — unless the edit dialog is open on top of it.
+  // Escape closes the drawer — unless a dialog or preview is open on top of it.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !editOpen && !previewOrderId) onClose();
+      if (
+        event.key === "Escape" &&
+        !editOpen &&
+        !previewOrderId &&
+        !quoteOpen &&
+        !previewSettlementId
+      ) {
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, editOpen, previewOrderId]);
+  }, [onClose, editOpen, previewOrderId, quoteOpen, previewSettlementId]);
 
   const ledgerRows = useMemo(
     () =>
@@ -161,6 +175,10 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
 
   const previewOrder = previewOrderId
     ? orders.find((order) => order.id === previewOrderId) ?? null
+    : null;
+
+  const previewSettlement = previewSettlementId
+    ? settlements.find((record) => record.id === previewSettlementId) ?? null
     : null;
 
   const displayContacts = useMemo<CrmContact[]>(() => {
@@ -484,13 +502,22 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
           {/* Quotations & Orders (clients) */}
           {kind === "client" ? (
             <section>
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Quotations &amp; Orders
                 </p>
-                <span className="text-[11px] text-slate-400 tabular-nums">
-                  {clientOrders.length} total
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[11px] text-slate-400 tabular-nums">
+                    {clientOrders.length} total
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setQuoteOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-md bg-[#0066cc] px-2 py-1 text-[11px] font-medium text-white hover:bg-[#0055ad]"
+                  >
+                    <Plus size={12} /> New Quotation
+                  </button>
+                </div>
               </div>
               {clientOrders.length === 0 ? (
                 <p className="mt-2 text-xs text-slate-400 rounded-lg border border-dashed border-slate-200 px-3 py-3">
@@ -752,6 +779,13 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
                                 已導入
                               </span>
                             </label>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewSettlementId(record.id)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0066cc] hover:text-[#0066cc]"
+                            >
+                              <Printer size={12} /> PDF / Print
+                            </button>
                           </div>
                         </div>
                       </li>
@@ -796,6 +830,20 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
         <OrderPreviewModal
           order={previewOrder}
           onClose={() => setPreviewOrderId(null)}
+        />
+      ) : null}
+
+      {quoteOpen ? (
+        <NewQuotationDialog
+          initialClientId={live.id}
+          onClose={() => setQuoteOpen(false)}
+        />
+      ) : null}
+
+      {previewSettlement ? (
+        <BrandedDocumentModal
+          settlement={previewSettlement}
+          onClose={() => setPreviewSettlementId(null)}
         />
       ) : null}
 

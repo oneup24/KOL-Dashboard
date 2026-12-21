@@ -58,12 +58,17 @@ const EXTRACTION_PROMPT = [
   "6a. docType classifies each document strictly: QUOTATION / 報價單 / QT / QM -> \"quotation\"; RECEIPT / 收據 / marked PAID / 已付款 -> \"receipt\"; otherwise -> \"invoice\".",
   "6b. sourceFileName is the exact filename of the uploaded file this document came from (use the file labels supplied before each uploaded file).",
   "6c. lineItems lists each line on the document with name, qty, unitPriceHkd and amountHkd. Preserve the exact description, quantity, unit price and line amount shown on the document, even for service lines with no product SKU. Omit lineItems only when none are readable.",
+  "6d. companyProfile.accentColor is the dominant header, bar or table hex colour seen on the document, formatted #rrggbb (for example \"#0f172a\"). Omit it when no colour is clear.",
+  "6e. companyProfile.headerStyle is \"split\" (logo/company left and title/reference right), \"centered\" (stacked and centered) or \"banner\" (full-width coloured bar across the top). Omit it if unclear.",
+  "6f. companyProfile.terms is the verbatim Terms & Conditions / 條款及細則 text on the document, preserving line breaks; omit it when none is visible.",
+  "6g. companyProfile.detectedBlocks is the top-to-bottom order of sections visible on the document, using only: header, bill_to, custom_fields, line_items, totals, bank_details, terms, signature, paid_stamp.",
+  "6h. companyProfile.suggestedCustomFields lists extra metadata labels visible outside the standard fields (for example Job Description, Contact Person, PO No., Delivery Address, Remarks), each as {\"label\": \"...\", \"defaultValue\": \"...\"}; return at most 12 fields.",
   "7. Output ONLY a single valid JSON object with this exact shape and no extra text, no markdown:",
   "{",
   "  \"clients\": [{\"name\": \"...\", \"contactPerson\": \"...\", \"whatsapp\": \"...\", \"email\": \"...\", \"contacts\": [{\"name\": \"...\", \"role\": \"...\", \"whatsapp\": \"...\", \"email\": \"...\"}], \"totalAmountHkd\": 0, \"notes\": \"...\"}],",
   "  \"products\": [{\"sku\": \"...\", \"name\": \"...\", \"unitPriceHkd\": 0, \"unitCostHkd\": 0}],",
   "  \"invoices\": [{\"referenceNo\": \"...\", \"clientName\": \"...\", \"docType\": \"quotation\", \"sourceFileName\": \"...\", \"issueDate\": \"YYYY-MM-DD\", \"dueDate\": \"YYYY-MM-DD\", \"amountHkd\": 0, \"likelyStatus\": \"open_ar\", \"description\": \"...\", \"lineItems\": [{\"name\": \"...\", \"qty\": 1, \"unitPriceHkd\": 0, \"amountHkd\": 0}]}],",
-  "  \"companyProfile\": {\"brandName\": \"...\", \"address\": \"...\", \"phone\": \"...\", \"email\": \"...\", \"bankName\": \"...\", \"accountName\": \"...\", \"accountRef\": \"...\", \"paymentTerms\": \"...\"}",
+  "  \"companyProfile\": {\"brandName\": \"...\", \"address\": \"...\", \"phone\": \"...\", \"email\": \"...\", \"bankName\": \"...\", \"accountName\": \"...\", \"accountRef\": \"...\", \"paymentTerms\": \"...\", \"accentColor\": \"#0f172a\", \"headerStyle\": \"split\", \"terms\": \"...\", \"detectedBlocks\": [\"header\", \"bill_to\", \"line_items\", \"totals\"], \"suggestedCustomFields\": [{\"label\": \"Job Description\", \"defaultValue\": \"...\"}]}",
   "}",
   "Omit optional fields you cannot read. Use empty arrays when there is nothing to report.",
 ].join("\n");
@@ -123,6 +128,24 @@ interface ExtractedInvoice {
   lineItems?: ExtractedLineItem[];
 }
 
+type ExtractedHeaderStyle = "split" | "centered" | "banner";
+
+type ExtractedBlockType =
+  | "header"
+  | "bill_to"
+  | "custom_fields"
+  | "line_items"
+  | "totals"
+  | "bank_details"
+  | "terms"
+  | "signature"
+  | "paid_stamp";
+
+interface ExtractedSuggestedCustomField {
+  label: string;
+  defaultValue?: string;
+}
+
 interface ExtractedCompanyProfile {
   brandName?: string;
   address?: string;
@@ -132,6 +155,11 @@ interface ExtractedCompanyProfile {
   accountName?: string;
   accountRef?: string;
   paymentTerms?: string;
+  accentColor?: string;
+  headerStyle?: ExtractedHeaderStyle;
+  terms?: string;
+  detectedBlocks?: ExtractedBlockType[];
+  suggestedCustomFields?: ExtractedSuggestedCustomField[];
 }
 
 interface ExtractedOnboardingData {
@@ -610,6 +638,77 @@ function sanitizeLineItems(raw: unknown): ExtractedLineItem[] {
   return items;
 }
 
+const HEADER_STYLES: ExtractedHeaderStyle[] = ["split", "centered", "banner"];
+const DETECTED_BLOCK_TYPES: ExtractedBlockType[] = [
+  "header",
+  "bill_to",
+  "custom_fields",
+  "line_items",
+  "totals",
+  "bank_details",
+  "terms",
+  "signature",
+  "paid_stamp",
+];
+
+function sanitizeAccentColor(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed : undefined;
+}
+
+function sanitizeHeaderStyle(raw: unknown): ExtractedHeaderStyle | undefined {
+  if (typeof raw !== "string") return undefined;
+  const value = raw.trim().toLowerCase();
+  return (HEADER_STYLES as string[]).includes(value)
+    ? (value as ExtractedHeaderStyle)
+    : undefined;
+}
+
+function sanitizeTerms(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const text = raw.replace(/\r\n/g, "\n").trim();
+  if (!text) return undefined;
+  return text.slice(0, 3000);
+}
+
+function sanitizeDetectedBlocks(raw: unknown): ExtractedBlockType[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const blocks: ExtractedBlockType[] = [];
+  for (const entry of raw) {
+    if (blocks.length >= 12) break;
+    if (typeof entry !== "string") continue;
+    const value = entry.trim().toLowerCase();
+    if (!(DETECTED_BLOCK_TYPES as string[]).includes(value)) continue;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    blocks.push(value as ExtractedBlockType);
+  }
+  return blocks.length > 0 ? blocks : undefined;
+}
+
+function sanitizeSuggestedFields(raw: unknown): ExtractedSuggestedCustomField[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const fields: ExtractedSuggestedCustomField[] = [];
+  for (const entry of raw) {
+    if (fields.length >= 12) break;
+    const row = asRecord(entry);
+    if (!row) continue;
+    const label = cleanText(row.label, 80);
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const field: ExtractedSuggestedCustomField = { label };
+    const defaultValue = cleanText(row.defaultValue, 200);
+    if (defaultValue) field.defaultValue = defaultValue;
+    fields.push(field);
+  }
+  return fields.length > 0 ? fields : undefined;
+}
+
 function sanitizeCompanyProfile(raw: unknown): ExtractedCompanyProfile | undefined {
   const row = asRecord(raw);
   if (!row) return undefined;
@@ -630,6 +729,16 @@ function sanitizeCompanyProfile(raw: unknown): ExtractedCompanyProfile | undefin
   if (accountRef) profile.accountRef = accountRef;
   const paymentTerms = cleanText(row.paymentTerms, 200);
   if (paymentTerms) profile.paymentTerms = paymentTerms;
+  const accentColor = sanitizeAccentColor(row.accentColor);
+  if (accentColor) profile.accentColor = accentColor;
+  const headerStyle = sanitizeHeaderStyle(row.headerStyle);
+  if (headerStyle) profile.headerStyle = headerStyle;
+  const terms = sanitizeTerms(row.terms);
+  if (terms) profile.terms = terms;
+  const detectedBlocks = sanitizeDetectedBlocks(row.detectedBlocks);
+  if (detectedBlocks) profile.detectedBlocks = detectedBlocks;
+  const suggestedCustomFields = sanitizeSuggestedFields(row.suggestedCustomFields);
+  if (suggestedCustomFields) profile.suggestedCustomFields = suggestedCustomFields;
   return Object.keys(profile).length > 0 ? profile : undefined;
 }
 
