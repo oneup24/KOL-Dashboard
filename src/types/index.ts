@@ -825,12 +825,39 @@ export interface MagicConfirmInput {
  * `staff_payout` — money out to a staff member (recurring monthly payout).
  * `supplier_bill` — money out to a supplier.
  * `client_invoice` — money in from a client.
+ * `general_expense` — everyday operating expense (rent, software, etc.).
  */
 export type SettlementCategory =
   | "kol_payout"
   | "staff_payout"
   | "supplier_bill"
-  | "client_invoice";
+  | "client_invoice"
+  | "general_expense";
+
+/** Operational expense taxonomy for `general_expense` records. */
+export type ExpenseCategory =
+  | "rent"
+  | "marketing"
+  | "software"
+  | "transport"
+  | "utilities"
+  | "professional_fees"
+  | "office"
+  | "other";
+
+/**
+ * Who or what a settlement belongs to.
+ *
+ * CRM entities stay `kol | client | supplier | staff`; `expense` is a
+ * ledger-only counterparty for quick-logged operating expenses and never
+ * enters the CRM directory.
+ */
+export type SettlementEntityType =
+  | "kol"
+  | "client"
+  | "supplier"
+  | "staff"
+  | "expense";
 
 /**
  * The settlement state machine:
@@ -924,8 +951,8 @@ export interface SettlementDocumentPreview {
 export interface SettlementRecord {
   id: string; // e.g. "SET-20261210-A1B2"
   category: SettlementCategory;
-  direction: "in" | "out"; // "in" for client_invoice, "out" for payouts/bills
-  entityType: CrmEntityType;
+  direction: "in" | "out"; // "in" for client_invoice, "out" for payouts/bills/expenses
+  entityType: SettlementEntityType;
   entityId: string; // Kol.id as string OR CrmEntity.id
   entityName: string;
   referenceId?: string; // e.g. Application.id or "2026-12" for monthly staff payout
@@ -957,6 +984,10 @@ export interface SettlementRecord {
   verified?: boolean;
   /** True when the record was confirmed from the Document Staging Inbox. */
   importedFromInbox?: boolean;
+  /** Operational expense sub-category for `general_expense` records. */
+  expenseCategory?: ExpenseCategory;
+  /** Receipt / expense date for `general_expense` records (ISO YYYY-MM-DD). */
+  receiptDate?: string;
   /**
    * The itemised breakdown behind a staff payout, copied onto the settlement
    * when it is raised so the boss can see every line before approving it.

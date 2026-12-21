@@ -123,13 +123,14 @@ const CashflowSection = () => {
           </div>
         )}
 
-        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 border-t border-slate-100 pt-4">
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 border-t border-slate-100 pt-4">
           {(
             [
               ["Client invoices", summary.byCategory.client_invoice],
               ["KOL payouts", summary.byCategory.kol_payout],
               ["Supplier bills", summary.byCategory.supplier_bill],
               ["Staff payouts", summary.byCategory.staff_payout],
+              ["General expenses", summary.byCategory.general_expense],
             ] as const
           ).map(([label, value]) => (
             <div key={label}>

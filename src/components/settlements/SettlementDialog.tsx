@@ -2,9 +2,13 @@ import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } f
 import { Save, X } from "lucide-react";
 import { useCrmEntities } from "@/context/CrmEntitiesContext";
 import { useSettlements } from "@/context/SettlementsContext";
+import { EXPENSE_CATEGORY_LABELS, EXPENSE_CATEGORY_ORDER } from "@/utils/bookkeeping";
+import { todayIso } from "@/utils/cashflow";
+import { expenseEntityId } from "@/utils/settlementRules";
 import type {
   CrmEntity,
   CrmEntityType,
+  ExpenseCategory,
   SettlementCategory,
   SettlementRecord,
 } from "@/types";
@@ -17,12 +21,13 @@ interface SettlementDialogProps {
 
 const categoryMeta: Record<
   SettlementCategory,
-  { label: string; entityType: CrmEntityType }
+  { label: string; entityType: CrmEntityType | null }
 > = {
   kol_payout: { label: "KOL payout", entityType: "kol" },
   staff_payout: { label: "Staff payout", entityType: "staff" },
   supplier_bill: { label: "Supplier bill", entityType: "supplier" },
   client_invoice: { label: "Client invoice", entityType: "client" },
+  general_expense: { label: "General expense", entityType: null },
 };
 
 const inputClass =
@@ -43,6 +48,13 @@ const SettlementDialog = ({ onClose, settlement }: SettlementDialogProps) => {
     settlement?.category ?? "kol_payout",
   );
   const [entityId, setEntityId] = useState<string>(settlement?.entityId ?? "");
+  const [entityName, setEntityName] = useState<string>(settlement?.entityName ?? "");
+  const [expenseCategory, setExpenseCategory] = useState<ExpenseCategory>(
+    settlement?.expenseCategory ?? "other",
+  );
+  const [receiptDate, setReceiptDate] = useState<string>(
+    settlement?.receiptDate ?? todayIso(),
+  );
   const [description, setDescription] = useState<string>(settlement?.description ?? "");
   const [amount, setAmount] = useState<string>(
     settlement ? String(settlement.amountHkd) : "",
@@ -55,17 +67,18 @@ const SettlementDialog = ({ onClose, settlement }: SettlementDialogProps) => {
 
   // The entity list follows the category — a KOL payout can only point at
   // a KOL, a client invoice only at a client.
-  const candidates = useMemo<CrmEntity[]>(() => getByType(meta.entityType), [
-    getByType,
-    meta.entityType,
-  ]);
+  const candidates = useMemo<CrmEntity[]>(
+    () => (meta.entityType ? getByType(meta.entityType) : []),
+    [getByType, meta.entityType],
+  );
 
   // Keep the selection valid when the category changes.
   useEffect(() => {
+    if (!meta.entityType) return;
     if (!candidates.some((c) => c.id === entityId)) {
       setEntityId(candidates[0]?.id ?? "");
     }
-  }, [candidates, entityId]);
+  }, [candidates, entityId, meta.entityType]);
 
   // Escape closes the dialog.
   useEffect(() => {
@@ -79,13 +92,59 @@ const SettlementDialog = ({ onClose, settlement }: SettlementDialogProps) => {
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const value = Number(amount);
-    const entity = candidates.find((c) => c.id === entityId);
-    if (!entity) {
+    if (!Number.isFinite(value) || value <= 0) {
+      setError("Enter an amount greater than zero.");
+      return;
+    }
+
+    if (category === "general_expense") {
+      const merchant = entityName.trim();
+      if (!merchant) {
+        setError("Enter the merchant or vendor name.");
+        return;
+      }
+      const finalDescription =
+        description.trim() ||
+        `${EXPENSE_CATEGORY_LABELS[expenseCategory].en} — ${merchant}`;
+      const finalDate = receiptDate.trim() || todayIso();
+      if (settlement) {
+        updateSettlement(settlement.id, {
+          category,
+          entityType: "expense",
+          entityId: settlement.entityId || expenseEntityId(merchant),
+          entityName: merchant,
+          description: finalDescription,
+          amountHkd: value,
+          referenceId: referenceId.trim() || undefined,
+          notes: notes.trim() || undefined,
+          expenseCategory,
+          receiptDate: finalDate,
+        });
+      } else {
+        createSettlement({
+          category,
+          entityType: "expense",
+          entityId: expenseEntityId(merchant),
+          entityName: merchant,
+          description: finalDescription,
+          amountHkd: value,
+          referenceId: referenceId.trim() || undefined,
+          notes: notes.trim() || undefined,
+          expenseCategory,
+          receiptDate: finalDate,
+        });
+      }
+      onClose();
+      return;
+    }
+
+    if (!meta.entityType) {
       setError("Pick who this settlement is for.");
       return;
     }
-    if (!Number.isFinite(value) || value <= 0) {
-      setError("Enter an amount greater than zero.");
+    const entity = candidates.find((c) => c.id === entityId);
+    if (!entity) {
+      setError("Pick who this settlement is for.");
       return;
     }
     if (settlement) {
@@ -150,21 +209,55 @@ const SettlementDialog = ({ onClose, settlement }: SettlementDialogProps) => {
                 label: categoryMeta[c].label,
               }))}
             />
-            <SelectField
-              id={`${uid}-entity`}
-              label={meta.entityType === "kol" ? "KOL" : meta.entityType}
-              value={entityId}
-              onChange={setEntityId}
-              options={candidates.map((c) => ({ value: c.id, label: c.name }))}
-              emptyLabel="Nothing available yet"
-            />
+            {category === "general_expense" ? (
+              <>
+                <TextField
+                  id={`${uid}-vendor`}
+                  label="Merchant / Vendor Name"
+                  required
+                  value={entityName}
+                  onChange={setEntityName}
+                  placeholder="e.g. Pacific Coffee"
+                />
+                <SelectField
+                  id={`${uid}-expense-category`}
+                  label="Expense Category"
+                  value={expenseCategory}
+                  onChange={(v) => setExpenseCategory(v as ExpenseCategory)}
+                  options={EXPENSE_CATEGORY_ORDER.map((id) => ({
+                    value: id,
+                    label: `${EXPENSE_CATEGORY_LABELS[id].en} ${EXPENSE_CATEGORY_LABELS[id].zh}`,
+                  }))}
+                />
+                <TextField
+                  id={`${uid}-receipt-date`}
+                  label="Receipt Date"
+                  type="date"
+                  value={receiptDate}
+                  onChange={setReceiptDate}
+                />
+              </>
+            ) : (
+              <SelectField
+                id={`${uid}-entity`}
+                label={meta.entityType === "kol" ? "KOL" : (meta.entityType ?? "Counterparty")}
+                value={entityId}
+                onChange={setEntityId}
+                options={candidates.map((c) => ({ value: c.id, label: c.name }))}
+                emptyLabel="Nothing available yet"
+              />
+            )}
             <div className="sm:col-span-2">
               <TextField
                 id={`${uid}-description`}
                 label="Description"
                 value={description}
                 onChange={setDescription}
-                placeholder="What this payment is for"
+                placeholder={
+                  category === "general_expense"
+                    ? `${EXPENSE_CATEGORY_LABELS[expenseCategory].en} — ${entityName.trim() || "Vendor"}`
+                    : "What this payment is for"
+                }
               />
             </div>
             <TextField
@@ -176,13 +269,15 @@ const SettlementDialog = ({ onClose, settlement }: SettlementDialogProps) => {
               onChange={setAmount}
               placeholder="800"
             />
-            <TextField
-              id={`${uid}-due`}
-              label="Due date"
-              type="date"
-              value={dueDate}
-              onChange={setDueDate}
-            />
+            {category === "general_expense" ? null : (
+              <TextField
+                id={`${uid}-due`}
+                label="Due date"
+                type="date"
+                value={dueDate}
+                onChange={setDueDate}
+              />
+            )}
             <TextField
               id={`${uid}-reference`}
               label="Reference"

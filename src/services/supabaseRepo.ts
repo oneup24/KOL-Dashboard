@@ -30,6 +30,7 @@ import type {
   SalesCampaign,
   SalesCampaignStage,
   SalesPoolEntry,
+  SettlementEntityType,
   SettlementRecord,
 } from "@/types";
 
@@ -219,6 +220,8 @@ interface SettlementRow {
   notes: string | null;
   verified: boolean | null;
   imported_from_inbox: boolean | null;
+  expense_category: string | null;
+  receipt_date: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -494,7 +497,7 @@ const settlementFromRow = (row: SettlementRow): SettlementRecord => ({
   id: row.id,
   category: row.category as SettlementRecord["category"],
   direction: row.direction as SettlementRecord["direction"],
-  entityType: row.entity_type as CrmEntityType,
+  entityType: row.entity_type as SettlementEntityType,
   entityId: row.entity_id,
   entityName: row.entity_name,
   referenceId: row.reference_id ?? undefined,
@@ -513,6 +516,8 @@ const settlementFromRow = (row: SettlementRow): SettlementRecord => ({
   notes: row.notes ?? undefined,
   verified: row.verified === true,
   importedFromInbox: row.imported_from_inbox === true,
+  expenseCategory: (row.expense_category ?? undefined) as SettlementRecord["expenseCategory"],
+  receiptDate: row.receipt_date ?? undefined,
 });
 
 const INBOX_TYPES: DocumentInboxType[] = ["quotation", "invoice", "receipt"];
@@ -686,6 +691,8 @@ export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
           status: settlement.status,
           verified: settlement.verified === true,
           imported_from_inbox: settlement.importedFromInbox === true,
+          expense_category: settlement.expenseCategory ?? null,
+          receipt_date: settlement.receiptDate ?? null,
           approved_at: settlement.approvedAt ?? null,
           approved_by: settlement.approvedBy ?? null,
           locked_at: settlement.lockedAt ?? null,

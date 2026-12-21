@@ -237,7 +237,8 @@ const BossActionCenter = () => {
         record.direction === "out" &&
         (record.category === "supplier_bill" ||
           record.category === "kol_payout" ||
-          record.category === "staff_payout")
+          record.category === "staff_payout" ||
+          record.category === "general_expense")
       ) {
         addCost(key, record.amountHkd);
       }

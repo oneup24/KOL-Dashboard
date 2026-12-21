@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   ClipboardList,
   Eye,
+  FileSpreadsheet,
   FileText,
   LayoutList,
   Lock,
@@ -17,11 +19,15 @@ import {
   Settings2,
   ShieldAlert,
   Wallet,
+  X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import AccountingExportPanel from "@/components/settlements/AccountingExportPanel";
 import AskQuestionDialog from "@/components/settlements/AskQuestionDialog";
 import DisputeDialog from "@/components/settlements/DisputeDialog";
 import DocumentPreviewDrawer from "@/components/settlements/DocumentPreviewDrawer";
+import ManagementPnlPanel from "@/components/settlements/ManagementPnlPanel";
+import QuickExpenseDialog from "@/components/settlements/QuickExpenseDialog";
 import SettlementDialog from "@/components/settlements/SettlementDialog";
 import BrandedDocumentModal from "@/components/shared/BrandedDocumentModal";
 import SettlementStatusBadge from "@/components/shared/SettlementStatusBadge";
@@ -43,6 +49,7 @@ import {
   todayIso,
   whatsappReminderLink,
 } from "@/utils/cashflow";
+import { EXPENSE_CATEGORY_LABELS, resolveExpenseCategory } from "@/utils/bookkeeping";
 import { formatDay, formatHkd } from "@/utils/format";
 import type { SettlementCategory, SettlementRecord, SettlementStatus } from "@/types";
 
@@ -52,6 +59,7 @@ const categoryFilters: ("all" | SettlementCategory)[] = [
   "staff_payout",
   "supplier_bill",
   "client_invoice",
+  "general_expense",
 ];
 
 const statusFilters: ("all" | SettlementStatus)[] = [
@@ -103,7 +111,17 @@ const categoryLabels: Record<SettlementCategory, string> = {
   staff_payout: "Staff payout",
   supplier_bill: "Supplier bill",
   client_invoice: "Client invoice",
+  general_expense: "General Expense",
 };
+
+/** The three Finance views: operational ledger, monthly P&L, CPA export. */
+type FinanceTab = "ledger" | "pnl" | "export";
+
+const financeTabs = [
+  { id: "ledger" as const, label: "Ledger (明細)", icon: Wallet },
+  { id: "pnl" as const, label: "Monthly P&L (損益表)", icon: BarChart3 },
+  { id: "export" as const, label: "CPA & Export (會計匯出)", icon: FileSpreadsheet },
+] satisfies { id: FinanceTab; label: string; icon: typeof Wallet }[];
 
 const statusLabels: Record<SettlementStatus, string> = {
   draft: "Draft",
@@ -143,6 +161,9 @@ const SettlementsPage = () => {
   const [brandedId, setBrandedId] = useState<string | null>(null);
   const [askId, setAskId] = useState<string | null>(null);
   const [disputeId, setDisputeId] = useState<string | null>(null);
+  const [tab, setTab] = useState<FinanceTab>("ledger");
+  const [expenseOpen, setExpenseOpen] = useState(false);
+  const [expenseNotice, setExpenseNotice] = useState<string | null>(null);
 
   // One clock reading for the whole render, so every row ages consistently.
   const today = todayIso();
@@ -572,6 +593,9 @@ const SettlementsPage = () => {
           {renderFlags(s)}
           <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
             {categoryLabels[s.category]}
+            {s.category === "general_expense"
+              ? ` · ${EXPENSE_CATEGORY_LABELS[resolveExpenseCategory(s)].en}`
+              : ""}
           </span>
           <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
             {s.direction === "in" ? "In" : "Out"}
@@ -581,7 +605,11 @@ const SettlementsPage = () => {
         <p className="text-[10px] font-mono text-slate-400 mt-1">
           {s.id}
           {s.referenceId ? ` · ${s.referenceId}` : ""}
-          {s.dueDate ? ` · due ${formatDay(s.dueDate)}` : ""}
+          {s.receiptDate
+            ? ` · receipt ${formatDay(s.receiptDate)}`
+            : s.dueDate
+              ? ` · due ${formatDay(s.dueDate)}`
+              : ""}
           {s.xeroRef ? ` · Xero ${s.xeroRef}` : ""}
         </p>
       </div>
@@ -603,7 +631,11 @@ const SettlementsPage = () => {
       <td className="px-4 py-3 whitespace-nowrap">
         <p className="font-mono text-xs text-slate-700">{s.id}</p>
         <p className="text-[11px] text-slate-400 mt-0.5">
-          {s.dueDate ? "due " + formatDay(s.dueDate) : "no due date"}
+          {s.receiptDate
+            ? "receipt " + formatDay(s.receiptDate)
+            : s.dueDate
+              ? "due " + formatDay(s.dueDate)
+              : "no due date"}
         </p>
       </td>
       <td className="px-4 py-3">
@@ -611,7 +643,12 @@ const SettlementsPage = () => {
         <p className="text-[11px] text-slate-500 truncate max-w-[220px]">{s.description}</p>
       </td>
       <td className="px-4 py-3 whitespace-nowrap">
-        <p className="text-xs text-slate-600">{categoryLabels[s.category]}</p>
+        <p className="text-xs text-slate-600">
+          {categoryLabels[s.category]}
+          {s.category === "general_expense"
+            ? " · " + EXPENSE_CATEGORY_LABELS[resolveExpenseCategory(s)].en
+            : ""}
+        </p>
         <p className="text-[11px] text-slate-400">
           {s.direction === "in" ? "In" : "Out"}
           {s.referenceId ? " · " + s.referenceId : ""}
@@ -653,15 +690,71 @@ const SettlementsPage = () => {
             >
               <Plus size={16} /> New Settlement Draft
             </button>
+            {canWrite ? (
+              <button
+                type="button"
+                onClick={() => setExpenseOpen(true)}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#0066cc] text-white rounded-lg text-sm font-medium hover:bg-[#0052a3]"
+              >
+                <Plus size={16} /> Log Expense
+              </button>
+            ) : null}
           </>
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {stats.map((s) => (
-          <StatCard key={s.title} {...s} />
-        ))}
+      <div
+        role="tablist"
+        aria-label="Finance views"
+        className="grid grid-cols-1 sm:grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-white p-1"
+      >
+        {financeTabs.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(item.id)}
+              className={`inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
+                active
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <Icon size={15} className="shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
       </div>
+
+      {expenseNotice ? (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800"
+        >
+          <span className="min-w-0 break-words">{expenseNotice}</span>
+          <button
+            type="button"
+            onClick={() => setExpenseNotice(null)}
+            aria-label="Dismiss notice"
+            className="shrink-0 text-emerald-700 hover:text-emerald-900"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      ) : null}
+
+      {tab === "ledger" ? (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {stats.map((s) => (
+              <StatCard key={s.title} {...s} />
+            ))}
+          </div>
 
       <SectionCard
         title="Generate Monthly Staff Payouts"
@@ -898,10 +991,15 @@ const SettlementsPage = () => {
         </div>
       )}
 
-      <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3">
-        Operational payout ledger only. Locked records push one-way to Xero for statutory
-        accounting and CPA audit — LegionOne never overwrites the accountant&rsquo;s adjustments.
-      </p>
+          <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3">
+            Operational payout ledger only. Locked records push one-way to Xero for statutory
+            accounting and CPA audit — LegionOne never overwrites the accountant&rsquo;s adjustments.
+          </p>
+        </>
+      ) : null}
+
+      {tab === "pnl" ? <ManagementPnlPanel /> : null}
+      {tab === "export" ? <AccountingExportPanel /> : null}
 
       {dialogOpen ? (
         <SettlementDialog
@@ -933,6 +1031,13 @@ const SettlementsPage = () => {
 
       {disputeRecord ? (
         <DisputeDialog settlement={disputeRecord} onClose={() => setDisputeId(null)} />
+      ) : null}
+
+      {expenseOpen ? (
+        <QuickExpenseDialog
+          onClose={() => setExpenseOpen(false)}
+          onSaved={(message) => setExpenseNotice(message)}
+        />
       ) : null}
     </div>
   );

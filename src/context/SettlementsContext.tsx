@@ -17,6 +17,7 @@ import { reportSyncIssue, useActiveWorkspaceId } from "@/lib/workspaceStore";
 import {
   applySettlementEdit,
   directionFor,
+  expenseEntityId,
   payoutDueDate,
   type EditableSettlementFields,
 } from "@/utils/settlementRules";
@@ -24,11 +25,12 @@ import { breakdownSummary, netPayoutFromBreakdown } from "@/utils/staffPayouts";
 import type {
   Application,
   Campaign,
-  CrmEntityType,
+  ExpenseCategory,
   Kol,
   ReviewQuestionReason,
   SettlementCategory,
   SettlementDispute,
+  SettlementEntityType,
   SettlementRecord,
   SettlementReviewQuestion,
   SettlementStatus,
@@ -41,7 +43,7 @@ const STORAGE_KEY = SETTLEMENTS_KEY;
 
 export interface NewSettlementInput {
   category: SettlementCategory;
-  entityType: CrmEntityType;
+  entityType: SettlementEntityType;
   entityId: string;
   entityName: string;
   description: string;
@@ -51,6 +53,20 @@ export interface NewSettlementInput {
   notes?: string;
   verified?: boolean;
   importedFromInbox?: boolean;
+  expenseCategory?: ExpenseCategory;
+  receiptDate?: string;
+}
+
+/** A receipt logged straight as paid from Quick Expense. */
+export interface NewExpenseInput {
+  entityName: string;
+  entityId?: string;
+  description: string;
+  amountHkd: number;
+  expenseCategory: ExpenseCategory;
+  receiptDate: string;
+  referenceId?: string;
+  notes?: string;
 }
 
 export interface KolSettlementInput {
@@ -72,6 +88,14 @@ interface SettlementsContextValue {
     input: NewSettlementInput,
     approvedBy?: string,
   ) => SettlementRecord;
+  /**
+   * Logs an expense receipt that is already paid and verified in one write.
+   *
+   * Draft expense logging goes through createSettlement; this helper avoids
+   * three separate transitions when the founder is simply recording a
+   * receipt that has already been paid.
+   */
+  createPaidExpense: (input: NewExpenseInput) => SettlementRecord;
   updateSettlement: (id: string, partial: EditableSettlementFields) => void;
   /**
    * Toggles the founder's 已核對 tick-box. The database trigger freezes
@@ -276,6 +300,8 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
         status: "draft",
         verified: input.verified ?? false,
         importedFromInbox: input.importedFromInbox ?? false,
+        expenseCategory: input.expenseCategory,
+        receiptDate: input.receiptDate,
         createdAt: now,
         notes: input.notes?.trim() || undefined,
       };
@@ -319,6 +345,8 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
         status: "locked",
         verified: input.verified ?? false,
         importedFromInbox: input.importedFromInbox ?? false,
+        expenseCategory: input.expenseCategory,
+        receiptDate: input.receiptDate,
         createdAt: now,
         approvedAt: now,
         approvedBy,
@@ -331,6 +359,52 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
           reportSyncIssue(
             "settlements",
             err instanceof Error ? err.message : "Could not save the settlement.",
+          );
+        });
+      }
+      return created;
+    },
+    [repo],
+  );
+
+  /**
+   * Logs an already-paid expense receipt in a single write.
+   *
+   * A paid receipt is final and verified at the moment it is recorded, so it
+   * is created complete rather than being walked through three statuses.
+   */
+  const createPaidExpense = useCallback(
+    (input: NewExpenseInput): SettlementRecord => {
+      const now = new Date().toISOString();
+      const created: SettlementRecord = {
+        id: generateSettlementId(),
+        category: "general_expense",
+        direction: directionFor("general_expense"),
+        entityType: "expense",
+        entityId: input.entityId?.trim() || expenseEntityId(input.entityName),
+        entityName: input.entityName.trim(),
+        referenceId: input.referenceId?.trim() || undefined,
+        description: input.description.trim() || "General expense",
+        amountHkd: input.amountHkd,
+        currency: "HKD",
+        status: "paid",
+        verified: true,
+        importedFromInbox: false,
+        expenseCategory: input.expenseCategory,
+        receiptDate: input.receiptDate,
+        createdAt: now,
+        approvedAt: now,
+        approvedBy: "Quick expense",
+        lockedAt: now,
+        paidAt: now,
+        notes: input.notes?.trim() || undefined,
+      };
+      setSettlements((prev) => [created, ...prev]);
+      if (repo) {
+        void repo.saveSettlement(created).catch((err: unknown) => {
+          reportSyncIssue(
+            "settlements",
+            err instanceof Error ? err.message : "Could not save the expense.",
           );
         });
       }
@@ -847,6 +921,7 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
       settlements,
       createSettlement,
       createLockedSettlement,
+      createPaidExpense,
       updateSettlement,
       toggleSettlementVerified,
       approveSettlement,
@@ -869,6 +944,7 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
       settlements,
       createSettlement,
       createLockedSettlement,
+      createPaidExpense,
       updateSettlement,
       toggleSettlementVerified,
       approveSettlement,

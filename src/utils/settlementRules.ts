@@ -26,6 +26,8 @@ export type EditableSettlementFields = Partial<
     | "entityType"
     | "entityId"
     | "entityName"
+    | "expenseCategory"
+    | "receiptDate"
   >
 >;
 
@@ -43,11 +45,21 @@ export const isLockedStatus = (status: SettlementStatus): boolean =>
 
 /**
  * The direction a category implies — a client invoice is money in,
- * everything else is money out.
+ * everything else (including general expenses) is money out.
  */
 export const directionFor = (
   category: SettlementRecord["category"],
 ): SettlementRecord["direction"] => (category === "client_invoice" ? "in" : "out");
+
+/** Deterministic ledger-only counterparty id for a quick-logged expense vendor. */
+export const expenseEntityId = (vendor: string): string => {
+  const slug = vendor
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `expense:${slug || "vendor"}`;
+};
 
 /**
  * Applies an edit to a settlement, honouring the lock.
@@ -70,6 +82,8 @@ export const applySettlementEdit = (
   if (partial.referenceId !== undefined) next.referenceId = partial.referenceId;
   if (partial.dueDate !== undefined) next.dueDate = partial.dueDate;
   if (partial.notes !== undefined) next.notes = partial.notes;
+  if (partial.expenseCategory !== undefined) next.expenseCategory = partial.expenseCategory;
+  if (partial.receiptDate !== undefined) next.receiptDate = partial.receiptDate;
 
   if (!locked) {
     if (partial.amountHkd !== undefined) next.amountHkd = partial.amountHkd;

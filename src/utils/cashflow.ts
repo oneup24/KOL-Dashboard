@@ -84,12 +84,13 @@ export const AGEING_LABELS: Record<AgeingBucket, string> = {
   settled: "Settled",
 };
 
-/** The four ledger categories, in the order the founder reads them. */
+/** The five ledger categories, in the order the founder reads them. */
 export const CATEGORY_ORDER = [
   "client_invoice",
   "kol_payout",
   "supplier_bill",
   "staff_payout",
+  "general_expense",
 ] as const;
 
 export type CashflowCategory = (typeof CATEGORY_ORDER)[number];
@@ -144,6 +145,7 @@ export const summarizeCashflow = (
     kol_payout: 0,
     supplier_bill: 0,
     staff_payout: 0,
+    general_expense: 0,
   };
   const ageing = {
     overdue_1_30: emptyBucket(),
