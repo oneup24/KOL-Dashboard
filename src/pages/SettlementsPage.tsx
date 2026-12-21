@@ -675,7 +675,7 @@ const SettlementsPage = () => {
         actions={
           <>
             <Link
-              to="/settings"
+              to="/settings?tab=templates"
               className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50"
             >
               <Settings2 size={16} /> Templates

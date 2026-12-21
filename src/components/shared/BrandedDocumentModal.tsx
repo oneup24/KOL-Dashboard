@@ -161,7 +161,7 @@ const BrandedDocumentModal = ({ settlement, onClose }: BrandedDocumentModalProps
               Send via WhatsApp
             </a>
             <Link
-              to="/settings"
+              to="/settings?tab=templates"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400"
             >
               <Settings2 size={13} />

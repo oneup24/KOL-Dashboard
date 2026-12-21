@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
+  ArrowRight,
   Building2,
   CheckCircle2,
   CloudUpload,
   Database,
   ExternalLink,
+  FileText,
   Loader2,
   Plus,
   RefreshCw,
   Save,
+  Search,
   Settings2,
   ShieldAlert,
   Stethoscope,
@@ -82,7 +86,84 @@ const statusMeta: Record<
   },
 };
 
+type SettingsTab = "general" | "templates" | "accounting" | "sheets" | "system";
+
+interface SettingsNavItem {
+  id: SettingsTab;
+  label: string;
+  description: string;
+  icon: typeof Building2;
+  badge?: string;
+}
+
+interface SettingsNavGroup {
+  label: string;
+  items: SettingsNavItem[];
+}
+
+const SETTINGS_GROUPS: SettingsNavGroup[] = [
+  {
+    label: "Workspace",
+    items: [
+      {
+        id: "general",
+        label: "General & Brand",
+        description: "Workspace name, brand variable and pickup branches.",
+        icon: Building2,
+      },
+      {
+        id: "templates",
+        label: "Document Templates",
+        description: "Auto-generate templates, drag-and-drop block builder and A4 PDF branding.",
+        icon: FileText,
+      },
+    ],
+  },
+  {
+    label: "Integrations",
+    items: [
+      {
+        id: "accounting",
+        label: "Accounting & Xero",
+        description: "Connect 1-way Xero sync and jump to multi-platform CPA exports.",
+        icon: RefreshCw,
+      },
+      {
+        id: "sheets",
+        label: "Google Sheets",
+        description: "Legacy Apps Script sync, link previews and diagnostics.",
+        icon: Database,
+        badge: "Legacy",
+      },
+    ],
+  },
+  {
+    label: "System",
+    items: [
+      {
+        id: "system",
+        label: "System & Info",
+        description: "Workspace mode, access role and protection status.",
+        icon: Settings2,
+      },
+    ],
+  },
+];
+
+const VALID_TABS: SettingsTab[] = ["general", "templates", "accounting", "sheets", "system"];
+
+const normalizeTab = (raw: string | null): SettingsTab => {
+  const value = (raw ?? "").trim().toLowerCase();
+  return (VALID_TABS as string[]).includes(value) ? (value as SettingsTab) : "general";
+};
+
 const SettingsPage = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = normalizeTab(searchParams.get("tab"));
+  const [navSearch, setNavSearch] = useState("");
+  const setTab = (next: SettingsTab) => {
+    setSearchParams(next === "general" ? {} : { tab: next }, { replace: true });
+  };
   const {
     url,
     setUrl,
@@ -217,22 +298,118 @@ const SettingsPage = () => {
     }
   };
 
+  const filteredGroups = useMemo(() => {
+    const query = navSearch.trim().toLowerCase();
+    return SETTINGS_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        if (!query) return true;
+        return (
+          item.label.toLowerCase().includes(query) ||
+          item.description.toLowerCase().includes(query) ||
+          group.label.toLowerCase().includes(query)
+        );
+      }),
+    })).filter((group) => group.items.length > 0);
+  }, [navSearch]);
+
+  const activeNav =
+    SETTINGS_GROUPS.flatMap((group) => group.items).find((item) => item.id === activeTab) ??
+    SETTINGS_GROUPS[0].items[0];
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Settings"
-        description="Connect the dashboard to a Google Sheet so campaigns, KOLs and applications survive a refresh."
+        description="Manage your workspace brand, document templates, accounting integrations and system preferences."
       />
 
-      {/* Step 0 — the brand and branches this workspace actually runs on. */}
-      <SectionCard
-        title="Step 0 · Brand &amp; Pickup Stores"
-        description={
-          mode === "local"
-            ? "Saved in this browser. The brand fills the brand_name template variable and the branches replace the demo store list."
-            : "Saved to your workspace. The brand fills the brand_name template variable and the branches replace the demo store list."
-        }
-      >
+      <div className="flex flex-col lg:flex-row gap-6 items-start">
+        {/* Left Settings Sub-Navigation */}
+        <aside className="w-full lg:w-60 shrink-0 lg:sticky lg:top-4">
+          <div className="rounded-xl border border-slate-200/80 bg-white p-3 space-y-4">
+            <div className="relative">
+              <Search
+                size={14}
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="search"
+                value={navSearch}
+                onChange={(event) => setNavSearch(event.target.value)}
+                placeholder="Search settings…"
+                aria-label="Search settings"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white outline-none"
+              />
+            </div>
+
+            {filteredGroups.length === 0 ? (
+              <p className="px-2 py-3 text-xs text-slate-400">No matching settings.</p>
+            ) : (
+              <nav aria-label="Settings sections" className="space-y-4">
+                {filteredGroups.map((group) => (
+                  <div key={group.label}>
+                    <p className="px-2.5 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      {group.label}
+                    </p>
+                    <div className="flex flex-wrap gap-1 lg:flex-col lg:flex-nowrap">
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = item.id === activeTab;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setTab(item.id)}
+                            aria-current={isActive ? "page" : undefined}
+                            className={
+                              "inline-flex lg:w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors " +
+                              (isActive
+                                ? "bg-[#0066cc] text-white"
+                                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900")
+                            }
+                          >
+                            <Icon size={14} className="shrink-0" />
+                            <span className="truncate flex-1 text-left">{item.label}</span>
+                            {item.badge && mode !== "local" ? (
+                              <span
+                                className={
+                                  "rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider " +
+                                  (isActive
+                                    ? "bg-white/20 text-white"
+                                    : "bg-slate-100 text-slate-500")
+                                }
+                              >
+                                {item.badge}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </nav>
+            )}
+          </div>
+        </aside>
+
+        {/* Right Active Section Content */}
+        <div className="min-w-0 flex-1 w-full space-y-6">
+          <div className="border-b border-slate-200/80 pb-3">
+            <h2 className="text-lg font-semibold text-slate-900">{activeNav.label}</h2>
+            <p className="mt-0.5 text-xs text-slate-500">{activeNav.description}</p>
+          </div>
+
+          {activeTab === "general" ? (
+            <SectionCard
+              title="Step 0 · Brand &amp; Pickup Stores"
+              description={
+                mode === "local"
+                  ? "Saved in this browser. The brand fills the brand_name template variable and the branches replace the demo store list."
+                  : "Saved to your workspace. The brand fills the brand_name template variable and the branches replace the demo store list."
+              }
+            >
         <div className="space-y-5">
           <div>
             <label
@@ -394,34 +571,36 @@ const SettingsPage = () => {
           </div>
         </div>
       </SectionCard>
+          ) : null}
 
-      <DocumentTemplateCard />
+          {activeTab === "templates" ? <DocumentTemplateCard /> : null}
 
-      {!isDashboardGated() ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <p className="text-sm font-semibold text-amber-900 flex items-center gap-2">
-            <ShieldAlert size={16} className="flex-shrink-0" />
-            This dashboard is not protected
-          </p>
-          <p className="mt-2 text-sm text-amber-800">
-            Anyone with the link can open the dashboard and read every KOL&rsquo;s phone number,
-            email and application history. Set{" "}
-            <code className="font-mono bg-amber-100 px-1 rounded">VITE_DASHBOARD_CODE</code> in
-            Netlify under{" "}
-            <span className="font-medium">Site configuration → Environment variables</span>, then
-            redeploy — the dashboard will ask for that code before it opens.
-          </p>
-          <p className="mt-2 text-xs text-amber-700">
-            The code is a speed bump, not real security: it ships inside the app bundle. The real
-            boundary is who can open the Google Sheet, or putting a password / Cloudflare Access in
-            front of the site.
-          </p>
-        </div>
-      ) : null}
+          {activeTab === "accounting" ? (
+            <div className="space-y-6">
+              <XeroSyncCard />
+              <SectionCard
+                title="CPA &amp; Multi-Platform Exports"
+                description="Export HK CPA Year-End Pack, Xero Import CSV, QuickBooks Online CSV or ABSS / MYOB CSV directly from Finance."
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-slate-600">
+                    All exports use UTF-8 with BOM so Traditional Chinese opens cleanly in Excel.
+                  </p>
+                  <Link
+                    to="/settlements"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0066cc] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#0055ad]"
+                  >
+                    Open Finance &amp; Exports <ArrowRight size={13} />
+                  </Link>
+                </div>
+              </SectionCard>
+            </div>
+          ) : null}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-6">
-          <SectionCard title="Google Sheets">
+          {activeTab === "sheets" ? (
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+              <div className="xl:col-span-2 space-y-6">
+                <SectionCard title="Google Sheets">
             <div className="space-y-4">
               <div>
                 <label
@@ -515,8 +694,6 @@ const SettingsPage = () => {
               ) : null}
             </div>
           </SectionCard>
-
-          <XeroSyncCard />
 
           <SectionCard
             title="Link previews"
@@ -742,6 +919,60 @@ const SettingsPage = () => {
               </li>
             </ul>
           </SectionCard>
+        </div>
+      </div>
+          ) : null}
+
+          {activeTab === "system" ? (
+            <div className="space-y-6">
+              <SectionCard
+                title="Workspace &amp; Access"
+                description="Current runtime mode, role permissions and authentication boundary."
+              >
+                <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2.5">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Data Mode
+                    </dt>
+                    <dd className="mt-1 font-medium text-slate-900">
+                      {mode === "local" ? "Local demo" : "Supabase live"}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2.5">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Your Role
+                    </dt>
+                    <dd className="mt-1 font-medium text-slate-900 capitalize">
+                      {activeRole ?? "owner"}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2.5">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Workspace ID
+                    </dt>
+                    <dd className="mt-1 font-mono text-xs text-slate-700 break-all">
+                      {activeWorkspaceId ?? "local"}
+                    </dd>
+                  </div>
+                </dl>
+              </SectionCard>
+
+              {mode === "local" && !isDashboardGated() ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                  <p className="text-sm font-semibold text-amber-900 flex items-center gap-2">
+                    <ShieldAlert size={16} className="flex-shrink-0" />
+                    This local dashboard is not protected
+                  </p>
+                  <p className="mt-2 text-sm text-amber-800">
+                    When running without Supabase Auth, set{" "}
+                    <code className="font-mono bg-amber-100 px-1 rounded">VITE_DASHBOARD_CODE</code>{" "}
+                    if you share this link. In production, Supabase multi-tenant Auth + RLS protects
+                    every row.
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
     </div>
