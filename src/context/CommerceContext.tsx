@@ -54,6 +54,27 @@ export interface NewCommerceProductInput {
   reorderThreshold: number;
 }
 
+/** One ad-hoc line from a document confirmed in the Document Staging Inbox. */
+export interface ImportedQuotationLine {
+  sku?: string;
+  label?: string;
+  name: string;
+  quantity: number;
+  unitPriceHkd: number;
+}
+
+export interface ImportedQuotationInput {
+  clientEntityId: string;
+  clientName: string;
+  warehouseId?: string;
+  referenceNo?: string;
+  issueDate?: string;
+  lines: ImportedQuotationLine[];
+  /** The founder-verified total; falls back to qty x unit price when omitted. */
+  totalHkd?: number;
+  notes?: string;
+}
+
 interface CommerceContextValue {
   products: CommerceProduct[];
   orders: CommerceOrder[];
@@ -85,6 +106,15 @@ interface CommerceContextValue {
   addProduct: (input: NewCommerceProductInput) => CommerceProduct;
   /** Updates an existing product in place, keeping its id, SKU and creation time. */
   updateProduct: (sku: string, partial: Partial<CommerceProduct>) => void;
+  /**
+   * Imports a verified quotation from the Document Staging Inbox.
+   *
+   * Ad-hoc service lines are preserved without requiring a catalogue SKU,
+   * no stock is deducted and no AR settlement is created.
+   */
+  createImportedQuotation: (input: ImportedQuotationInput) => CommerceOrder;
+  /** Toggles the founder's 已核對 tick-box on an order. */
+  toggleOrderVerified: (id: string, verified: boolean) => void;
   getOrderById: (id: string) => CommerceOrder | undefined;
   /**
    * The status of the settlement behind an order, or null when there is none.
@@ -491,6 +521,85 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
     [products, repo],
   );
 
+  const createImportedQuotation = useCallback(
+    (input: ImportedQuotationInput): CommerceOrder => {
+      const lines: CommerceLineItem[] = [];
+      for (const line of input.lines) {
+        const name = line.name.trim();
+        const quantity =
+          Number.isFinite(line.quantity) && line.quantity > 0
+            ? Math.round(line.quantity * 100) / 100
+            : 0;
+        const unitPriceHkd =
+          Number.isFinite(line.unitPriceHkd) && line.unitPriceHkd >= 0
+            ? Math.round(line.unitPriceHkd * 100) / 100
+            : 0;
+        if (!name || quantity <= 0) continue;
+        lines.push({
+          sku: (line.sku ?? "").trim().toUpperCase() || "IMPORTED",
+          label: line.label?.trim() || undefined,
+          name,
+          quantity,
+          unitPriceHkd,
+          unitCostHkd: 0,
+        });
+      }
+      const lineTotal = lines.reduce(
+        (sum, line) => sum + line.quantity * line.unitPriceHkd,
+        0,
+      );
+      const totalHkd =
+        input.totalHkd !== undefined &&
+        Number.isFinite(input.totalHkd) &&
+        input.totalHkd >= 0
+          ? Math.round(input.totalHkd * 100) / 100
+          : Math.round(lineTotal * 100) / 100;
+      const now = new Date().toISOString();
+      const created: CommerceOrder = {
+        id: nextOrderId("quotation"),
+        orderType: "quotation",
+        status: "sent",
+        clientEntityId: input.clientEntityId,
+        clientName: input.clientName.trim(),
+        warehouseId: input.warehouseId || WAREHOUSES[0].id,
+        lineItems: lines,
+        totalHkd,
+        costHkd: 0,
+        stockDeducted: false,
+        notes: input.notes?.trim() || undefined,
+        referenceNo: input.referenceNo?.trim() || undefined,
+        issueDate: input.issueDate?.trim() || undefined,
+        verified: true,
+        importedFromInbox: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setOrders((prev) => [created, ...prev]);
+      if (repo) {
+        void repo.saveCommerceOrder(created).catch((err: unknown) => {
+          scopeIssue(err, "Could not save the imported quotation.");
+        });
+      }
+      return created;
+    },
+    [repo],
+  );
+
+  const toggleOrderVerified = useCallback(
+    (id: string, verified: boolean) => {
+      const order = orders.find((candidate) => candidate.id === id);
+      if (!order) return;
+      const updated: CommerceOrder = {
+        ...order,
+        verified,
+        updatedAt: new Date().toISOString(),
+      };
+      setOrders((prev) => prev.map((candidate) => (candidate.id === id ? updated : candidate)));
+      persistOrders([updated]);
+    },
+    [orders, persistOrders],
+  );
+
   const getOrderById = useCallback(
     (id: string): CommerceOrder | undefined => orders.find((order) => order.id === id),
     [orders],
@@ -523,6 +632,8 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
       adjustStock,
       addProduct,
       updateProduct,
+      createImportedQuotation,
+      toggleOrderVerified,
       getOrderById,
       getOrderSettlementStatus,
     }),
@@ -538,6 +649,8 @@ export const CommerceProvider = ({ children }: { children: ReactNode }) => {
       adjustStock,
       addProduct,
       updateProduct,
+      createImportedQuotation,
+      toggleOrderVerified,
       getOrderById,
       getOrderSettlementStatus,
     ],

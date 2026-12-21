@@ -1,3 +1,4 @@
+import { useEffect, useId } from "react";
 import { Printer, X } from "lucide-react";
 import { useSettlements } from "@/context/SettlementsContext";
 import { warehouseName } from "@/utils/commerceRules";
@@ -21,7 +22,16 @@ const lineMargin = (price: number, cost: number): number =>
  * changes nothing.
  */
 const OrderPreviewModal = ({ order, onClose }: OrderPreviewModalProps) => {
+  const uid = useId();
   const { settlements } = useSettlements();
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
   const linked = order.settlementId
     ? settlements.find((record) => record.id === order.settlementId)
     : undefined;
@@ -34,15 +44,25 @@ const OrderPreviewModal = ({ order, onClose }: OrderPreviewModalProps) => {
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={uid + "-title"}
+        className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+      >
         <div className="flex items-start justify-between px-6 py-4 border-b border-slate-100">
           <div>
-            <h3 className="text-lg font-semibold text-slate-900">
+            <h3 id={uid + "-title"} className="text-lg font-semibold text-slate-900">
               {order.orderType === "quotation" ? "Quotation" : "Sales Order"}
             </h3>
-            <p className="text-sm text-slate-500 mt-0.5">
-              {order.id} · {order.clientName}
+            <p className="text-sm text-slate-500 mt-0.5 break-all">
+              {order.referenceNo || order.id} · {order.clientName}
             </p>
+            {order.importedFromInbox ? (
+              <p className="text-[11px] text-emerald-700 mt-1">
+                Imported from Document Inbox · 已核對
+              </p>
+            ) : null}
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -87,8 +107,8 @@ const OrderPreviewModal = ({ order, onClose }: OrderPreviewModalProps) => {
                 Items
               </p>
               <p className="text-sm font-semibold text-slate-900 mt-0.5 tabular-nums">
-                {order.lineItems.length} SKU{order.lineItems.length === 1 ? "" : "s"} ·{" "}
-                {totalUnits} pcs
+                {order.lineItems.length} line{order.lineItems.length === 1 ? "" : "s"} ·{" "}
+                {totalUnits} unit{totalUnits === 1 ? "" : "s"}
               </p>
             </div>
             <div className="rounded-lg bg-slate-50 border border-slate-100 px-3 py-2">
@@ -114,12 +134,19 @@ const OrderPreviewModal = ({ order, onClose }: OrderPreviewModalProps) => {
                 </tr>
               </thead>
               <tbody>
-                {order.lineItems.map((line) => (
-                  <tr key={line.sku} className="border-b border-slate-50 last:border-0">
+                {order.lineItems.map((line, index) => (
+                  <tr key={index} className="border-b border-slate-50 last:border-0">
                     <td className="py-2 pr-3 font-medium text-slate-900 whitespace-nowrap">
                       {line.sku}
                     </td>
-                    <td className="py-2 pr-3 text-slate-700">{line.name}</td>
+                    <td className="py-2 pr-3 text-slate-700">
+                      {line.name}
+                      {line.label ? (
+                        <span className="block text-[10px] text-slate-400 mt-0.5">
+                          {line.label}
+                        </span>
+                      ) : null}
+                    </td>
                     <td className="py-2 pr-3 text-right text-slate-700 tabular-nums">
                       {line.quantity}
                     </td>
@@ -130,7 +157,9 @@ const OrderPreviewModal = ({ order, onClose }: OrderPreviewModalProps) => {
                       {formatHkd(line.quantity * line.unitPriceHkd)}
                     </td>
                     <td className="py-2 text-right text-slate-700 tabular-nums">
-                      {lineMargin(line.unitPriceHkd, line.unitCostHkd)}%
+                      {line.unitCostHkd > 0
+                        ? lineMargin(line.unitPriceHkd, line.unitCostHkd) + "%"
+                        : "—"}
                     </td>
                   </tr>
                 ))}

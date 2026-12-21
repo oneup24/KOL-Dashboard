@@ -2,6 +2,7 @@ import {
   Activity,
   Briefcase,
   Building2,
+  Inbox,
   Megaphone,
   Package,
   Settings2,
@@ -30,6 +31,7 @@ export const UI_VERSION = { id: "UI v4", codename: "Portfolio & PR Hub" } as con
 export const navItems: NavItem[] = [
   { id: "overview", name: "Boss Overview", icon: Activity, path: "/overview" },
 
+  { id: "inbox", name: "Document Inbox", icon: Inbox, path: "/inbox" },
   { id: "crm-clients", name: "Clients", icon: Building2, path: "/crm/clients" },
   { id: "crm-suppliers", name: "Suppliers", icon: Package, path: "/crm/suppliers" },
   { id: "crm-kols", name: "KOLs", icon: Users, path: "/crm/kols" },
@@ -69,7 +71,7 @@ export const navItems: NavItem[] = [
  */
 export const navSections: NavSection[] = [
   { id: "overview", label: "Overview", itemIds: ["overview"] },
-  { id: "crm", label: "01 · CRM", itemIds: ["crm-clients", "crm-suppliers", "crm-kols", "crm-staff"] },
+  { id: "crm", label: "01 · CRM", itemIds: ["inbox", "crm-clients", "crm-suppliers", "crm-kols", "crm-staff"] },
   {
     id: "campaigns",
     label: "Campaigns",

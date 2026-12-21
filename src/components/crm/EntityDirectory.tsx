@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Building2,
   ExternalLink,
@@ -22,11 +23,18 @@ import EntityDialog from "@/components/crm/EntityDialog";
 import PayslipPrintModal from "@/components/crm/PayslipPrintModal";
 import SalesPoolPickerModal from "@/components/crm/SalesPoolPickerModal";
 import StaffProfileDrawer from "@/components/crm/StaffProfileDrawer";
+import { useCommerce } from "@/context/CommerceContext";
 import { useCrmEntities, type StoredEntityType } from "@/context/CrmEntitiesContext";
 import { useSettlements } from "@/context/SettlementsContext";
+import {
+  CLIENT_STAGES,
+  CLIENT_STAGE_LABELS,
+  clientStageBadgeClass,
+  clientStageOf,
+} from "@/utils/clientStages";
 import { formatDay, formatHkd } from "@/utils/format";
 import { netPayoutFromBreakdown, tenureFromHireDate } from "@/utils/staffPayouts";
-import type { CrmEntity, PayoutMethod } from "@/types";
+import type { ClientStage, CrmEntity, PayoutMethod } from "@/types";
 
 interface EntityDirectoryProps {
   type: StoredEntityType;
@@ -81,8 +89,11 @@ const externalHref = (raw: string): string => {
 const EntityDirectory = ({ type }: EntityDirectoryProps) => {
   const { getByType, getEntityById, removeEntity } = useCrmEntities();
   const { settlements } = useSettlements();
+  const { orders } = useCommerce();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState<string>("");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
+  const [stageFilter, setStageFilter] = useState<ClientStage | "All">("All");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<CrmEntity | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -125,6 +136,13 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
       ) {
         return false;
       }
+      if (
+        type === "client" &&
+        stageFilter !== "All" &&
+        clientStageOf(entity.clientStage) !== stageFilter
+      ) {
+        return false;
+      }
       if (q.length === 0) return true;
       return (
         entity.name.toLowerCase().includes(q) ||
@@ -132,23 +150,31 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
         entity.whatsapp.toLowerCase().includes(q) ||
         (entity.contactPerson ?? "").toLowerCase().includes(q) ||
         (entity.category ?? "").toLowerCase().includes(q) ||
-        entity.tags.some((tag) => tag.toLowerCase().includes(q))
+        entity.tags.some((tag) => tag.toLowerCase().includes(q)) ||
+        (entity.contacts ?? []).some(
+          (contact) =>
+            contact.name.toLowerCase().includes(q) ||
+            (contact.role ?? "").toLowerCase().includes(q) ||
+            (contact.email ?? "").toLowerCase().includes(q) ||
+            (contact.whatsapp ?? "").toLowerCase().includes(q),
+        )
       );
     });
-  }, [allRows, type, search, categoryFilter]);
+  }, [allRows, type, search, categoryFilter, stageFilter]);
 
-  /** Lifetime billed (non-draft), open money and the earliest open due date. */
+  /** Lifetime billed (non-draft), open money, earliest open due and quoted value. */
   const money = useMemo(() => {
     const lifetime = new Map<string, number>();
     const open = new Map<string, number>();
     const nextDue = new Map<string, string>();
+    const quoted = new Map<string, number>();
     const category =
       type === "client"
         ? "client_invoice"
         : type === "supplier"
           ? "supplier_bill"
           : null;
-    if (!category) return { lifetime, open, nextDue };
+    if (!category) return { lifetime, open, nextDue, quoted };
 
     for (const record of settlements) {
       if (record.category !== category) continue;
@@ -166,8 +192,27 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
         }
       }
     }
-    return { lifetime, open, nextDue };
-  }, [settlements, type]);
+
+    if (type === "client") {
+      for (const order of orders) {
+        if (order.orderType !== "quotation") continue;
+        if (order.status === "cancelled" || order.status === "invoiced") continue;
+        quoted.set(
+          order.clientEntityId,
+          (quoted.get(order.clientEntityId) ?? 0) + order.totalHkd,
+        );
+      }
+    }
+    return { lifetime, open, nextDue, quoted };
+  }, [settlements, orders, type]);
+
+  const linkedClientParam = type === "client" ? searchParams.get("client") : null;
+  useEffect(() => {
+    if (linkedClientParam) {
+      setNotice(null);
+      setDrawerId(linkedClientParam);
+    }
+  }, [linkedClientParam]);
 
   const drawerEntity = drawerId ? (getEntityById(drawerId) ?? null) : null;
   const clickableRow = type === "client" || type === "supplier";
@@ -232,6 +277,34 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
         </div>
       </div>
 
+      {type === "client" ? (
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Filter clients by stage"
+        >
+          {(["All", ...CLIENT_STAGES] as (ClientStage | "All")[]).map((stage) => {
+            const active = stageFilter === stage;
+            return (
+              <button
+                key={stage}
+                type="button"
+                onClick={() => setStageFilter(stage)}
+                aria-pressed={active}
+                className={
+                  "px-3 py-1 text-xs font-medium rounded-full border transition-colors " +
+                  (active
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50")
+                }
+              >
+                {stage === "All" ? "All" : CLIENT_STAGE_LABELS[stage]}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
       {type === "supplier" && categories.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter suppliers by category">
           {["All", ...categories].map((category) => {
@@ -279,6 +352,7 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
               onClick={() => {
                 setSearch("");
                 setCategoryFilter("All");
+                setStageFilter("All");
               }}
               className="mt-3 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-600 hover:border-slate-400"
             >
@@ -311,6 +385,8 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
               const open = money.open.get(entity.id) ?? 0;
               const total = (entity.historicalAmountHkd ?? 0) + (money.lifetime.get(entity.id) ?? 0);
               const due = money.nextDue.get(entity.id);
+              const quoted = money.quoted.get(entity.id) ?? 0;
+              const stage = clientStageOf(entity.clientStage);
               const breakdown = entity.staffPayoutBreakdown;
               // The itemised breakdown is the real payout; the simple monthly
               // amount is only the fallback for a record without one.
@@ -356,16 +432,27 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
                           {entity.category}
                         </span>
                       ) : null}
-                      <span
-                        className={
-                          "px-2 py-0.5 text-[10px] font-medium rounded-full border " +
-                          (entity.status === "active"
-                            ? "bg-emerald-100 text-emerald-700 border-emerald-200"
-                            : "bg-slate-100 text-slate-600 border-slate-200")
-                        }
-                      >
-                        {entity.status === "active" ? "Active" : "Inactive"}
-                      </span>
+                      {type === "client" ? (
+                        <span
+                          className={
+                            "px-2 py-0.5 text-[10px] font-medium rounded-full border " +
+                            clientStageBadgeClass(stage)
+                          }
+                        >
+                          {CLIENT_STAGE_LABELS[stage]}
+                        </span>
+                      ) : (
+                        <span
+                          className={
+                            "px-2 py-0.5 text-[10px] font-medium rounded-full border " +
+                            (entity.status === "active"
+                              ? "bg-emerald-100 text-emerald-700 border-emerald-200"
+                              : "bg-slate-100 text-slate-600 border-slate-200")
+                          }
+                        >
+                          {entity.status === "active" ? "Active" : "Inactive"}
+                        </span>
+                      )}
                       {type === "supplier" && entity.folderUrl ? (
                         <a
                           href={externalHref(entity.folderUrl)}
@@ -430,10 +517,18 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
                   </div>
 
                   {type === "client" ? (
-                    <div className="lg:text-right shrink-0 flex items-center gap-5">
+                    <div className="lg:text-right shrink-0 flex flex-wrap items-center gap-x-5 gap-y-2">
                       <div className="text-left lg:text-right">
                         <p className="text-[10px] uppercase tracking-wider text-slate-400">
-                          Total Revenue
+                          Quoted Value
+                        </p>
+                        <p className="text-sm font-semibold text-slate-900 tabular-nums">
+                          {formatHkd(quoted)}
+                        </p>
+                      </div>
+                      <div className="text-left lg:text-right">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                          Invoiced / Total
                         </p>
                         <p className="text-sm font-semibold text-slate-900 tabular-nums">
                           {formatHkd(total)}
@@ -606,7 +701,14 @@ const EntityDirectory = ({ type }: EntityDirectoryProps) => {
         <EntityDetailDrawer
           entity={drawerEntity}
           type={type}
-          onClose={() => setDrawerId(null)}
+          onClose={() => {
+            setDrawerId(null);
+            if (linkedClientParam) {
+              const next = new URLSearchParams(searchParams);
+              next.delete("client");
+              setSearchParams(next, { replace: true });
+            }
+          }}
         />
       ) : null}
 

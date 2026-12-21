@@ -15,6 +15,8 @@ import { isSupabaseConfigured } from "@/lib/supabase";
 import { createWorkspaceRepo } from "@/services/supabaseRepo";
 import { reportSyncIssue, useActiveWorkspaceId } from "@/lib/workspaceStore";
 import type {
+  ClientStage,
+  CrmContact,
   CrmEntity,
   CrmEntityType,
   PayoutDetails,
@@ -36,6 +38,8 @@ export interface NewCrmEntityInput {
   whatsapp: string;
   email: string;
   status?: "active" | "inactive";
+  clientStage?: ClientStage;
+  contacts?: CrmContact[];
   tags?: string[];
   notes?: string;
   payoutDetails?: PayoutDetails;
@@ -213,6 +217,8 @@ export const CrmEntitiesProvider = ({ children }: { children: ReactNode }) => {
         whatsapp: input.whatsapp.trim(),
         email: input.email.trim(),
         status: input.status ?? "active",
+        clientStage: input.clientStage ?? (input.type === "client" ? "active" : undefined),
+        contacts: input.contacts ?? [],
         tags: input.tags ?? [],
         notes: input.notes?.trim() || undefined,
         payoutDetails: input.payoutDetails,

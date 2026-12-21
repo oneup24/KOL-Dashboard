@@ -188,6 +188,19 @@ export interface StaffProfileDetails {
  */
 export type CrmEntityType = "kol" | "client" | "supplier" | "staff";
 
+/** The five commercial stages a client moves through. */
+export type ClientStage = "lead" | "quoted" | "active" | "dormant" | "lost";
+
+/** One person on the buyer/supplier side, kept alongside the legacy single contact. */
+export interface CrmContact {
+  id: string;
+  name: string;
+  role?: string;
+  whatsapp?: string;
+  email?: string;
+  isPrimary?: boolean;
+}
+
 /**
  * One row in the unified CRM depot. KOLs appear here as a read-only
  * projection of the `Kol` master record — never a second copy of it.
@@ -200,6 +213,10 @@ export interface CrmEntity {
   whatsapp: string;
   email: string;
   status: "active" | "inactive";
+  /** Client lifecycle stage. Absent on legacy rows means "active". */
+  clientStage?: ClientStage;
+  /** Every known contact; legacy single contact lives in contactPerson/whatsapp/email. */
+  contacts?: CrmContact[];
   tags: string[];
   notes?: string;
   payoutDetails?: PayoutDetails;
@@ -224,6 +241,115 @@ export interface CrmEntity {
   historicalAmountHkd?: number;
   createdAt: string; // ISO
   updatedAt: string; // ISO
+}
+
+// === Document Staging Inbox & AI extraction ===
+
+export type DocumentInboxType = "quotation" | "invoice" | "receipt";
+export type DocumentInboxStatus = "pending" | "imported" | "dismissed";
+
+/** One extracted document contact. Mirrors CrmContact without ids during parsing. */
+export interface ExtractedContact {
+  name: string;
+  role?: string;
+  whatsapp?: string;
+  email?: string;
+}
+
+/** One extracted line on a quotation, invoice or receipt. */
+export interface ExtractedLineItem {
+  name: string;
+  qty?: number;
+  unitPriceHkd?: number;
+  amountHkd?: number;
+}
+
+export interface ExtractedClient {
+  name: string;
+  contactPerson?: string;
+  whatsapp?: string;
+  email?: string;
+  contacts?: ExtractedContact[];
+  totalAmountHkd?: number;
+  notes?: string;
+}
+
+export interface ExtractedProduct {
+  sku?: string;
+  name: string;
+  unitPriceHkd: number;
+  unitCostHkd?: number;
+}
+
+export interface ExtractedInvoice {
+  referenceNo?: string;
+  clientName: string;
+  issueDate?: string;
+  dueDate?: string;
+  amountHkd: number;
+  likelyStatus: "paid" | "open_ar";
+  description: string;
+  docType?: DocumentInboxType;
+  sourceFileName?: string;
+  lineItems?: ExtractedLineItem[];
+}
+
+export interface ExtractedCompanyProfile {
+  brandName?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  bankName?: string;
+  accountName?: string;
+  accountRef?: string;
+  paymentTerms?: string;
+}
+
+export interface ExtractedOnboardingData {
+  clients: ExtractedClient[];
+  products: ExtractedProduct[];
+  invoices: ExtractedInvoice[];
+  companyProfile?: ExtractedCompanyProfile;
+}
+
+export interface DocumentLineItem {
+  name: string;
+  qty?: number;
+  unitPriceHkd?: number;
+  amountHkd?: number;
+}
+
+export interface DocumentInboxPayload {
+  referenceNo?: string;
+  issueDate?: string;
+  dueDate?: string;
+  amountHkd: number;
+  likelyStatus?: "paid" | "open_ar";
+  description: string;
+  clientName: string;
+  clientAddress?: string;
+  clientContacts: CrmContact[];
+  lineItems: DocumentLineItem[];
+  products?: { sku?: string; name: string; unitPriceHkd: number; unitCostHkd?: number }[];
+  companyProfile?: ExtractedCompanyProfile;
+  notes?: string;
+}
+
+export interface DocumentInboxItem {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  provider: "minimax" | "openrouter" | "manual";
+  docType: DocumentInboxType;
+  status: DocumentInboxStatus;
+  verified: boolean;
+  imported: boolean;
+  payload: DocumentInboxPayload;
+  linkedClientId?: string;
+  linkedRecordType?: DocumentInboxType;
+  linkedRecordId?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /**
@@ -446,6 +572,7 @@ export interface ReportSummary {
  */
 export type TabId =
   | "overview"
+  | "inbox"
   | "crm-clients"
   | "crm-suppliers"
   | "crm-kols"
@@ -727,6 +854,10 @@ export interface SettlementRecord {
   documentPreview?: SettlementDocumentPreview;
   /** The settlement this one counter-balances — a credit note points here. */
   creditNoteOf?: string;
+  /** Founder tick-box: amount, reference and type have been checked. */
+  verified?: boolean;
+  /** True when the record was confirmed from the Document Staging Inbox. */
+  importedFromInbox?: boolean;
   /**
    * The itemised breakdown behind a staff payout, copied onto the settlement
    * when it is raised so the boss can see every line before approving it.
@@ -849,6 +980,8 @@ export interface CommerceProduct {
 export interface CommerceLineItem {
   sku: string;
   name: string;
+  /** Optional free-text label for ad-hoc imported lines with no catalogue SKU. */
+  label?: string;
   quantity: number;
   unitPriceHkd: number;
   unitCostHkd: number;
@@ -888,6 +1021,14 @@ export interface CommerceOrder {
   /** The settlement raised when the order was invoiced. */
   settlementId?: string;
   notes?: string;
+  /** Document reference, e.g. QM25-016. */
+  referenceNo?: string;
+  /** Issue date from the document, YYYY-MM-DD. */
+  issueDate?: string;
+  /** Founder tick-box: amount, reference and type have been checked. */
+  verified?: boolean;
+  /** True when the quotation was confirmed from the Document Staging Inbox. */
+  importedFromInbox?: boolean;
   createdAt: string;
   updatedAt: string;
 }

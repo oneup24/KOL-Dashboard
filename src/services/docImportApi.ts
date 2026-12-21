@@ -1,4 +1,24 @@
 import { isSupabaseConfigured, supabase, supabaseUrl } from "@/lib/supabase";
+import type {
+  DocumentInboxType,
+  ExtractedClient,
+  ExtractedCompanyProfile,
+  ExtractedContact,
+  ExtractedInvoice,
+  ExtractedLineItem,
+  ExtractedOnboardingData,
+  ExtractedProduct,
+} from "@/types";
+
+export type {
+  ExtractedClient,
+  ExtractedCompanyProfile,
+  ExtractedContact,
+  ExtractedInvoice,
+  ExtractedLineItem,
+  ExtractedOnboardingData,
+  ExtractedProduct,
+};
 
 /**
  * Typed client for the parse-business-docs Edge Function.
@@ -19,50 +39,6 @@ export const ALLOWED_DOC_MIME_TYPES = [
 
 export type AllowedDocMimeType = (typeof ALLOWED_DOC_MIME_TYPES)[number];
 
-export interface ExtractedClient {
-  name: string;
-  contactPerson?: string;
-  whatsapp?: string;
-  email?: string;
-  totalAmountHkd?: number;
-  notes?: string;
-}
-
-export interface ExtractedProduct {
-  sku?: string;
-  name: string;
-  unitPriceHkd: number;
-  unitCostHkd?: number;
-}
-
-export interface ExtractedInvoice {
-  referenceNo?: string;
-  clientName: string;
-  issueDate?: string;
-  dueDate?: string;
-  amountHkd: number;
-  likelyStatus: "paid" | "open_ar";
-  description: string;
-}
-
-export interface ExtractedCompanyProfile {
-  brandName?: string;
-  address?: string;
-  phone?: string;
-  email?: string;
-  bankName?: string;
-  accountName?: string;
-  accountRef?: string;
-  paymentTerms?: string;
-}
-
-export interface ExtractedOnboardingData {
-  clients: ExtractedClient[];
-  products: ExtractedProduct[];
-  invoices: ExtractedInvoice[];
-  companyProfile?: ExtractedCompanyProfile;
-}
-
 export interface ParseBusinessDocsResult {
   ok: boolean;
   provider?: "minimax" | "openrouter";
@@ -72,7 +48,7 @@ export interface ParseBusinessDocsResult {
   error?: string;
 }
 
-const PARSE_TIMEOUT_MS = 35000;
+const PARSE_TIMEOUT_MS = 65000;
 
 const AI_NOT_CONFIGURED_MESSAGE =
   "Configure MINIMAX_API_KEY (or OPENROUTER_API_KEY) in Supabase Edge Function Secrets to enable AI document parsing.";
@@ -106,6 +82,59 @@ const asNumber = (value: unknown): number | undefined => {
 };
 
 const roundMoney = (value: number): number => Math.round(value * 100) / 100;
+
+const DOC_TYPES: DocumentInboxType[] = ["quotation", "invoice", "receipt"];
+
+const asDocType = (value: unknown): DocumentInboxType | undefined =>
+  typeof value === "string" && (DOC_TYPES as string[]).includes(value)
+    ? (value as DocumentInboxType)
+    : undefined;
+
+const normalizeContacts = (raw: unknown): ExtractedContact[] => {
+  if (!Array.isArray(raw)) return [];
+  const contacts: ExtractedContact[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (contacts.length >= 20) break;
+    const row = asRecord(entry);
+    if (!row) continue;
+    const name = asString(row.name);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const contact: ExtractedContact = { name };
+    const role = asString(row.role);
+    if (role) contact.role = role;
+    const whatsapp = asString(row.whatsapp);
+    if (whatsapp) contact.whatsapp = whatsapp;
+    const email = asString(row.email);
+    if (email) contact.email = email;
+    contacts.push(contact);
+  }
+  return contacts;
+};
+
+const normalizeLineItems = (raw: unknown): ExtractedLineItem[] => {
+  if (!Array.isArray(raw)) return [];
+  const items: ExtractedLineItem[] = [];
+  for (const entry of raw) {
+    if (items.length >= 50) break;
+    const row = asRecord(entry);
+    if (!row) continue;
+    const name = asString(row.name);
+    if (!name) continue;
+    const item: ExtractedLineItem = { name };
+    const qty = asNumber(row.qty);
+    if (qty !== undefined && qty >= 0) item.qty = Math.round(qty * 100) / 100;
+    const unitPrice = asNumber(row.unitPriceHkd);
+    if (unitPrice !== undefined && unitPrice >= 0) item.unitPriceHkd = roundMoney(unitPrice);
+    const amount = asNumber(row.amountHkd);
+    if (amount !== undefined && amount >= 0) item.amountHkd = roundMoney(amount);
+    items.push(item);
+  }
+  return items;
+};
 
 /** Resolves a document MIME type, falling back to the extension when the browser reports none. */
 export const resolveDocMimeType = (file: File): AllowedDocMimeType | null => {
@@ -211,6 +240,13 @@ const normalizeData = (raw: unknown): ExtractedOnboardingData => {
         if (whatsapp) client.whatsapp = whatsapp;
         const email = asString(row.email);
         if (email) client.email = email;
+        const contacts = normalizeContacts(row.contacts);
+        if (contacts.length > 0) {
+          client.contacts = contacts;
+          if (!client.contactPerson && contacts[0].name) client.contactPerson = contacts[0].name;
+          if (!client.whatsapp && contacts[0].whatsapp) client.whatsapp = contacts[0].whatsapp;
+          if (!client.email && contacts[0].email) client.email = contacts[0].email;
+        }
         const total = asNumber(row.totalAmountHkd);
         if (total !== undefined && total >= 0) client.totalAmountHkd = roundMoney(total);
         const notes = asString(row.notes);
@@ -260,6 +296,12 @@ const normalizeData = (raw: unknown): ExtractedOnboardingData => {
         if (issueDate) invoice.issueDate = issueDate;
         const dueDate = asString(row.dueDate);
         if (dueDate) invoice.dueDate = dueDate;
+        const docType = asDocType(row.docType);
+        if (docType) invoice.docType = docType;
+        const sourceFileName = asString(row.sourceFileName);
+        if (sourceFileName) invoice.sourceFileName = sourceFileName;
+        const lineItems = normalizeLineItems(row.lineItems);
+        if (lineItems.length > 0) invoice.lineItems = lineItems;
         invoices.push(invoice);
       }
     }

@@ -49,6 +49,8 @@ export interface NewSettlementInput {
   referenceId?: string;
   dueDate?: string;
   notes?: string;
+  verified?: boolean;
+  importedFromInbox?: boolean;
 }
 
 export interface KolSettlementInput {
@@ -71,6 +73,11 @@ interface SettlementsContextValue {
     approvedBy?: string,
   ) => SettlementRecord;
   updateSettlement: (id: string, partial: EditableSettlementFields) => void;
+  /**
+   * Toggles the founder's 已核對 tick-box. The database trigger freezes
+   * amount/entity/category on locked rows but leaves verified writable.
+   */
+  toggleSettlementVerified: (id: string, verified: boolean) => void;
   approveSettlement: (id: string, approvedBy?: string) => void;
   lockSettlement: (id: string) => void;
   markSyncedToXero: (id: string, xeroRef?: string) => void;
@@ -267,6 +274,8 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
         currency: "HKD",
         dueDate: input.dueDate,
         status: "draft",
+        verified: input.verified ?? false,
+        importedFromInbox: input.importedFromInbox ?? false,
         createdAt: now,
         notes: input.notes?.trim() || undefined,
       };
@@ -308,6 +317,8 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
         currency: "HKD",
         dueDate: input.dueDate,
         status: "locked",
+        verified: input.verified ?? false,
+        importedFromInbox: input.importedFromInbox ?? false,
         createdAt: now,
         approvedAt: now,
         approvedBy,
@@ -334,6 +345,16 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
         prev.map((s) => (s.id === id ? applySettlementEdit(s, partial) : s)),
       );
       persistSettlement(id, (s) => applySettlementEdit(s, partial));
+    },
+    [persistSettlement],
+  );
+
+  const toggleSettlementVerified = useCallback(
+    (id: string, verified: boolean) => {
+      setSettlements((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, verified } : s)),
+      );
+      persistSettlement(id, (s) => ({ ...s, verified }));
     },
     [persistSettlement],
   );
@@ -827,6 +848,7 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
       createSettlement,
       createLockedSettlement,
       updateSettlement,
+      toggleSettlementVerified,
       approveSettlement,
       lockSettlement,
       markSyncedToXero,
@@ -848,6 +870,7 @@ export const SettlementsProvider = ({ children }: { children: ReactNode }) => {
       createSettlement,
       createLockedSettlement,
       updateSettlement,
+      toggleSettlementVerified,
       approveSettlement,
       lockSettlement,
       markSyncedToXero,

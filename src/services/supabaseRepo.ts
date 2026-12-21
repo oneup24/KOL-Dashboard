@@ -8,8 +8,14 @@ import type {
   CommerceOrder,
   CommerceProduct,
   CampaignStatus,
+  CrmContact,
   CrmEntity,
   CrmEntityType,
+  ClientStage,
+  DocumentInboxItem,
+  DocumentInboxPayload,
+  DocumentInboxStatus,
+  DocumentInboxType,
   FulfillmentMethod,
   Kol,
   KolPostRecord,
@@ -60,6 +66,8 @@ interface CrmEntityRow {
   whatsapp: string;
   email: string;
   status: string;
+  client_stage: string | null;
+  contacts: CrmContact[] | null;
   tags: string[] | null;
   notes: string | null;
   payout_details: PayoutDetails | null;
@@ -154,6 +162,10 @@ interface CommerceOrderRow {
   stock_deducted: boolean;
   settlement_id: string | null;
   notes: string | null;
+  reference_no: string | null;
+  issue_date: string | null;
+  verified: boolean | null;
+  imported_from_inbox: boolean | null;
   created_at: string;
   updated_at: string;
 }
@@ -205,6 +217,26 @@ interface SettlementRow {
   xero_ref: string | null;
   paid_at: string | null;
   notes: string | null;
+  verified: boolean | null;
+  imported_from_inbox: boolean | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DocumentInboxRow {
+  id: string;
+  workspace_id: string;
+  file_name: string;
+  mime_type: string;
+  provider: string;
+  doc_type: string;
+  status: string;
+  verified: boolean;
+  imported: boolean;
+  extracted_payload: DocumentInboxPayload | null;
+  linked_client_id: string | null;
+  linked_record_type: string | null;
+  linked_record_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -265,6 +297,11 @@ const kolStatusFromDb = (status: string): KolStatus =>
 
 // === Row -> domain ===
 
+const CLIENT_STAGES: ClientStage[] = ["lead", "quoted", "active", "dormant", "lost"];
+
+const isClientStage = (value: unknown): value is ClientStage =>
+  typeof value === "string" && (CLIENT_STAGES as string[]).includes(value);
+
 const entityFromRow = (row: CrmEntityRow): CrmEntity => ({
   id: row.code,
   type: row.type as CrmEntityType,
@@ -273,6 +310,8 @@ const entityFromRow = (row: CrmEntityRow): CrmEntity => ({
   whatsapp: row.whatsapp ?? "",
   email: row.email ?? "",
   status: row.status === "active" ? "active" : "inactive",
+  clientStage: isClientStage(row.client_stage) ? row.client_stage : "active",
+  contacts: Array.isArray(row.contacts) ? row.contacts : [],
   tags: row.tags ?? [],
   notes: row.notes ?? undefined,
   payoutDetails: row.payout_details ?? undefined,
@@ -382,6 +421,10 @@ const orderFromRow = (row: CommerceOrderRow): CommerceOrder => ({
   stockDeducted: row.stock_deducted === true,
   settlementId: row.settlement_id ?? undefined,
   notes: row.notes ?? undefined,
+  referenceNo: row.reference_no ?? undefined,
+  issueDate: row.issue_date ?? undefined,
+  verified: row.verified === true,
+  importedFromInbox: row.imported_from_inbox === true,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -468,6 +511,43 @@ const settlementFromRow = (row: SettlementRow): SettlementRecord => ({
   xeroRef: row.xero_ref ?? undefined,
   paidAt: row.paid_at ?? undefined,
   notes: row.notes ?? undefined,
+  verified: row.verified === true,
+  importedFromInbox: row.imported_from_inbox === true,
+});
+
+const INBOX_TYPES: DocumentInboxType[] = ["quotation", "invoice", "receipt"];
+const INBOX_STATUSES: DocumentInboxStatus[] = ["pending", "imported", "dismissed"];
+
+const documentInboxFromRow = (row: DocumentInboxRow): DocumentInboxItem => ({
+  id: row.id,
+  fileName: row.file_name,
+  mimeType: row.mime_type,
+  provider:
+    row.provider === "openrouter" || row.provider === "manual" ? row.provider : "minimax",
+  docType: (INBOX_TYPES as string[]).includes(row.doc_type)
+    ? (row.doc_type as DocumentInboxType)
+    : "quotation",
+  status: (INBOX_STATUSES as string[]).includes(row.status)
+    ? (row.status as DocumentInboxStatus)
+    : "pending",
+  verified: row.verified === true,
+  imported: row.imported === true,
+  payload: (row.extracted_payload ?? {
+    amountHkd: 0,
+    description: "",
+    clientName: "",
+    clientContacts: [],
+    lineItems: [],
+  }) as DocumentInboxPayload,
+  linkedClientId: row.linked_client_id ?? undefined,
+  linkedRecordType: row.linked_record_type
+    ? (INBOX_TYPES as string[]).includes(row.linked_record_type)
+      ? (row.linked_record_type as DocumentInboxType)
+      : undefined
+    : undefined,
+  linkedRecordId: row.linked_record_id ?? undefined,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
 });
 
 // === Repository ===
@@ -506,6 +586,10 @@ export interface WorkspaceRepo {
   loadMarketingAdRows(): Promise<MarketingAdRow[]>;
   saveMarketingAdRow(row: MarketingAdRow): Promise<void>;
   deleteMarketingAdRow(id: string): Promise<void>;
+
+  loadDocumentInbox(): Promise<DocumentInboxItem[]>;
+  saveDocumentInboxItem(item: DocumentInboxItem): Promise<void>;
+  deleteDocumentInboxItem(id: string): Promise<void>;
 }
 
 /**
@@ -545,6 +629,8 @@ export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
           whatsapp: entity.whatsapp,
           email: entity.email,
           status: entity.status,
+          client_stage: entity.clientStage ?? "active",
+          contacts: entity.contacts ?? [],
           tags: entity.tags,
           notes: entity.notes ?? null,
           payout_details: entity.payoutDetails ?? null,
@@ -598,6 +684,8 @@ export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
           currency: settlement.currency,
           due_date: settlement.dueDate ?? null,
           status: settlement.status,
+          verified: settlement.verified === true,
+          imported_from_inbox: settlement.importedFromInbox === true,
           approved_at: settlement.approvedAt ?? null,
           approved_by: settlement.approvedBy ?? null,
           locked_at: settlement.lockedAt ?? null,
@@ -886,6 +974,10 @@ export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
             stock_deducted: order.stockDeducted,
             settlement_id: order.settlementId ?? null,
             notes: order.notes ?? null,
+            reference_no: order.referenceNo ?? null,
+            issue_date: order.issueDate ?? null,
+            verified: order.verified === true,
+            imported_from_inbox: order.importedFromInbox === true,
             created_at: order.createdAt,
             updated_at: order.updatedAt,
           },
@@ -982,6 +1074,55 @@ export const createWorkspaceRepo = (workspaceId: string): WorkspaceRepo => {
           .eq("workspace_id", workspaceId)
           .eq("id", id);
         if (error) throw new Error(describe(error, "Could not remove the ad spend row."));
+      });
+    },
+
+    // --- Document Staging Inbox ---
+
+    async loadDocumentInbox(): Promise<DocumentInboxItem[]> {
+      const { data, error } = await client
+        .from("document_inbox")
+        .select("*")
+        .eq("workspace_id", workspaceId)
+        .order("created_at", { ascending: false });
+      if (error) throw new Error(describe(error, "Could not load the document inbox."));
+      return asRows<DocumentInboxRow>(data).map(documentInboxFromRow);
+    },
+
+    async saveDocumentInboxItem(item: DocumentInboxItem): Promise<void> {
+      await enqueue(workspaceId, async () => {
+        const { error } = await client.from("document_inbox").upsert(
+          {
+            id: item.id,
+            workspace_id: workspaceId,
+            file_name: item.fileName,
+            mime_type: item.mimeType,
+            provider: item.provider,
+            doc_type: item.docType,
+            status: item.status,
+            verified: item.verified,
+            imported: item.imported,
+            extracted_payload: item.payload,
+            linked_client_id: item.linkedClientId ?? null,
+            linked_record_type: item.linkedRecordType ?? null,
+            linked_record_id: item.linkedRecordId ?? null,
+            created_at: item.createdAt,
+            updated_at: item.updatedAt,
+          },
+          { onConflict: "id" },
+        );
+        if (error) throw new Error(describe(error, "Could not save the document inbox item."));
+      });
+    },
+
+    async deleteDocumentInboxItem(id: string): Promise<void> {
+      await enqueue(workspaceId, async () => {
+        const { error } = await client
+          .from("document_inbox")
+          .delete()
+          .eq("workspace_id", workspaceId)
+          .eq("id", id);
+        if (error) throw new Error(describe(error, "Could not remove the document inbox item."));
       });
     },
   };

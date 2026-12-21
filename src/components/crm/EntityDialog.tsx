@@ -1,7 +1,8 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { Building2, Package, Save, UserCog, X } from "lucide-react";
+import { Building2, Package, Plus, Save, Trash2, UserCog, X } from "lucide-react";
 import { useCrmEntities, type StoredEntityType } from "@/context/CrmEntitiesContext";
-import type { CrmEntity, PayoutMethod } from "@/types";
+import { CLIENT_STAGE_LABELS, CLIENT_STAGES } from "@/utils/clientStages";
+import type { ClientStage, CrmContact, CrmEntity, PayoutMethod } from "@/types";
 
 interface EntityDialogProps {
   type: StoredEntityType;
@@ -48,6 +49,69 @@ const CLIENT_CATEGORY_HINTS = [
 const inputClass =
   "w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none";
 
+const newContactId = (): string =>
+  "contact-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+
+/** Existing contacts, or a single legacy contact built from the old columns. */
+const initialContacts = (entity: CrmEntity | null): CrmContact[] => {
+  if (!entity) return [];
+  if (entity.contacts && entity.contacts.length > 0) {
+    const copied = entity.contacts.map((contact) => ({
+      ...contact,
+      id: contact.id || newContactId(),
+    }));
+    if (!copied.some((contact) => contact.isPrimary === true)) {
+      copied[0] = { ...copied[0], isPrimary: true };
+    }
+    return copied;
+  }
+  if (entity.contactPerson || entity.whatsapp || entity.email) {
+    return [
+      {
+        id: "legacy-primary",
+        name: entity.contactPerson?.trim() || entity.name,
+        whatsapp: entity.whatsapp.trim() || undefined,
+        email: entity.email.trim() || undefined,
+        isPrimary: true,
+      },
+    ];
+  }
+  return [];
+};
+
+const normalizeContacts = (contacts: CrmContact[]): CrmContact[] => {
+  const cleaned: CrmContact[] = [];
+  for (const contact of contacts) {
+    const name = contact.name.trim();
+    if (!name) continue;
+    const email = contact.email?.trim() || undefined;
+    const key = name.toLowerCase();
+    const emailKey = email?.toLowerCase() ?? "";
+    const duplicate = cleaned.some(
+      (candidate) =>
+        candidate.name.trim().toLowerCase() === key ||
+        (emailKey.length > 0 &&
+          (candidate.email?.trim().toLowerCase() ?? "") === emailKey),
+    );
+    if (duplicate) continue;
+    cleaned.push({
+      id: contact.id || newContactId(),
+      name,
+      role: contact.role?.trim() || undefined,
+      whatsapp: contact.whatsapp?.trim() || undefined,
+      email,
+      isPrimary: contact.isPrimary === true,
+    });
+  }
+  if (cleaned.length === 0) return [];
+  const primaryIndexRaw = cleaned.findIndex((contact) => contact.isPrimary === true);
+  const primaryIndex = primaryIndexRaw >= 0 ? primaryIndexRaw : 0;
+  return cleaned.map((contact, index) => ({
+    ...contact,
+    isPrimary: index === primaryIndex,
+  }));
+};
+
 /**
  * Add or edit a client, supplier or staff member.
  *
@@ -69,6 +133,8 @@ const EntityDialog = ({ type, entity, onClose, onCreated }: EntityDialogProps) =
     whatsapp: entity?.whatsapp ?? "",
     email: entity?.email ?? "",
     status: entity?.status ?? ("active" as "active" | "inactive"),
+    clientStage: entity?.clientStage ?? ("active" as ClientStage),
+    contacts: initialContacts(entity),
     tags: entity?.tags.join(", ") ?? "",
     notes: entity?.notes ?? "",
     category: entity?.category ?? "",
@@ -85,6 +151,45 @@ const EntityDialog = ({ type, entity, onClose, onCreated }: EntityDialogProps) =
 
   const update = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
+
+  const updateContact = (id: string, patch: Partial<CrmContact>) => {
+    setForm((prev) => ({
+      ...prev,
+      contacts: prev.contacts.map((contact) =>
+        contact.id === id ? { ...contact, ...patch } : contact,
+      ),
+    }));
+  };
+
+  const setPrimaryContact = (id: string) => {
+    setForm((prev) => ({
+      ...prev,
+      contacts: prev.contacts.map((contact) => ({
+        ...contact,
+        isPrimary: contact.id === id,
+      })),
+    }));
+  };
+
+  const addContact = () => {
+    setForm((prev) => ({
+      ...prev,
+      contacts: [
+        ...prev.contacts,
+        { id: newContactId(), name: "", isPrimary: prev.contacts.length === 0 },
+      ],
+    }));
+  };
+
+  const removeContact = (id: string) => {
+    setForm((prev) => {
+      const next = prev.contacts.filter((contact) => contact.id !== id);
+      if (next.length > 0 && !next.some((contact) => contact.isPrimary === true)) {
+        next[0] = { ...next[0], isPrimary: true };
+      }
+      return { ...prev, contacts: next };
+    });
+  };
 
   // Escape closes the dialog.
   useEffect(() => {
@@ -130,11 +235,23 @@ const EntityDialog = ({ type, entity, onClose, onCreated }: EntityDialogProps) =
       Number.isFinite(historical) &&
       historical >= 0;
 
+    const normalizedContacts = isBusiness ? normalizeContacts(form.contacts) : [];
+    const primaryContact =
+      normalizedContacts.find((contact) => contact.isPrimary === true) ??
+      normalizedContacts[0];
+    const contactPerson = isBusiness
+      ? primaryContact?.name ?? ""
+      : form.contactPerson.trim();
+    const whatsapp = isBusiness
+      ? primaryContact?.whatsapp ?? ""
+      : form.whatsapp.trim();
+    const email = isBusiness ? primaryContact?.email ?? "" : form.email.trim();
+
     const payload = {
       name: form.name.trim(),
-      contactPerson: form.contactPerson.trim() || undefined,
-      whatsapp: form.whatsapp.trim(),
-      email: form.email.trim(),
+      contactPerson: contactPerson || undefined,
+      whatsapp,
+      email,
       status: form.status,
       tags: form.tags
         .split(",")
@@ -145,6 +262,8 @@ const EntityDialog = ({ type, entity, onClose, onCreated }: EntityDialogProps) =
       category: isBusiness ? form.category.trim() || undefined : undefined,
       folderUrl: isBusiness ? form.folderUrl.trim() || undefined : undefined,
       historicalAmountHkd: isBusiness && validHistorical ? historical : undefined,
+      ...(isBusiness ? { contacts: normalizedContacts } : {}),
+      ...(type === "client" ? { clientStage: form.clientStage } : {}),
     };
 
     if (entity) {
@@ -191,28 +310,32 @@ const EntityDialog = ({ type, entity, onClose, onCreated }: EntityDialogProps) =
               onChange={(v) => update("name", v)}
               placeholder="Lam & Co. Trading Ltd"
             />
-            <Field
-              id={uid + "-contact"}
-              label="Contact person"
-              value={form.contactPerson}
-              onChange={(v) => update("contactPerson", v)}
-              placeholder="Nancy Lam"
-            />
-            <Field
-              id={uid + "-whatsapp"}
-              label="WhatsApp"
-              value={form.whatsapp}
-              onChange={(v) => update("whatsapp", v)}
-              placeholder="+852 9234 5678"
-            />
-            <Field
-              id={uid + "-email"}
-              label="Email"
-              type="email"
-              value={form.email}
-              onChange={(v) => update("email", v)}
-              placeholder="name@example.com"
-            />
+            {!isBusiness ? (
+              <>
+                <Field
+                  id={uid + "-contact"}
+                  label="Contact person"
+                  value={form.contactPerson}
+                  onChange={(v) => update("contactPerson", v)}
+                  placeholder="Nancy Lam"
+                />
+                <Field
+                  id={uid + "-whatsapp"}
+                  label="WhatsApp"
+                  value={form.whatsapp}
+                  onChange={(v) => update("whatsapp", v)}
+                  placeholder="+852 9234 5678"
+                />
+                <Field
+                  id={uid + "-email"}
+                  label="Email"
+                  type="email"
+                  value={form.email}
+                  onChange={(v) => update("email", v)}
+                  placeholder="name@example.com"
+                />
+              </>
+            ) : null}
             <div>
               <Label htmlFor={uid + "-status"}>Status</Label>
               <select
@@ -227,6 +350,23 @@ const EntityDialog = ({ type, entity, onClose, onCreated }: EntityDialogProps) =
                 <option value="inactive">Inactive</option>
               </select>
             </div>
+            {type === "client" ? (
+              <div>
+                <Label htmlFor={uid + "-stage"}>Client Stage</Label>
+                <select
+                  id={uid + "-stage"}
+                  value={form.clientStage}
+                  onChange={(e) => update("clientStage", e.target.value as ClientStage)}
+                  className={inputClass}
+                >
+                  {CLIENT_STAGES.map((stage) => (
+                    <option key={stage} value={stage}>
+                      {CLIENT_STAGE_LABELS[stage]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             <Field
               id={uid + "-tags"}
               label="Tags"
@@ -310,6 +450,105 @@ const EntityDialog = ({ type, entity, onClose, onCreated }: EntityDialogProps) =
                     Baseline from Excel before LegionOne invoices/bills; added to Total{" "}
                     {type === "client" ? "Revenue" : "Spend"} automatically.
                   </p>
+                </div>
+
+                <div className="sm:col-span-2 border-t border-slate-100 pt-4">
+                  <div className="flex items-start justify-between gap-3 mb-3">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                        Contacts ({form.contacts.length})
+                      </p>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Capture everyone on the account. The primary contact is synced
+                        to the legacy contact fields for CSV export.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addContact}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#0066cc]/30 text-[#0066cc] text-xs font-medium hover:bg-[#0066cc]/5 shrink-0"
+                    >
+                      <Plus size={13} /> Add Contact
+                    </button>
+                  </div>
+                  {form.contacts.length === 0 ? (
+                    <p className="text-xs text-slate-400 rounded-lg border border-dashed border-slate-200 px-3 py-3">
+                      No contacts yet. Add a contact with a name, role/title, WhatsApp
+                      or email.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {form.contacts.map((contact, index) => (
+                        <div
+                          key={contact.id}
+                          className="rounded-lg border border-slate-200 bg-slate-50/40 p-3 space-y-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={contact.name}
+                              onChange={(e) =>
+                                updateContact(contact.id, { name: e.target.value })
+                              }
+                              placeholder={"Contact name " + (index + 1)}
+                              aria-label={"Contact name " + (index + 1)}
+                              className={inputClass + " flex-1"}
+                            />
+                            <label className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 whitespace-nowrap">
+                              <input
+                                type="radio"
+                                name={uid + "-primary-contact"}
+                                checked={contact.isPrimary === true}
+                                onChange={() => setPrimaryContact(contact.id)}
+                                className="h-3.5 w-3.5 text-[#0066cc] focus:ring-[#0066cc]"
+                              />
+                              Primary
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => removeContact(contact.id)}
+                              aria-label={"Remove contact " + (index + 1)}
+                              className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <input
+                              type="text"
+                              value={contact.role ?? ""}
+                              onChange={(e) =>
+                                updateContact(contact.id, { role: e.target.value })
+                              }
+                              placeholder="Role / title e.g. ATTN / AP"
+                              aria-label={"Role for contact " + (index + 1)}
+                              className={inputClass}
+                            />
+                            <input
+                              type="text"
+                              value={contact.whatsapp ?? ""}
+                              onChange={(e) =>
+                                updateContact(contact.id, { whatsapp: e.target.value })
+                              }
+                              placeholder="WhatsApp"
+                              aria-label={"WhatsApp for contact " + (index + 1)}
+                              className={inputClass}
+                            />
+                            <input
+                              type="email"
+                              value={contact.email ?? ""}
+                              onChange={(e) =>
+                                updateContact(contact.id, { email: e.target.value })
+                              }
+                              placeholder="Email"
+                              aria-label={"Email for contact " + (index + 1)}
+                              className={inputClass}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </>
             ) : null}

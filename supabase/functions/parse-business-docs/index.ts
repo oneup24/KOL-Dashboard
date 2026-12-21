@@ -20,7 +20,7 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 const AUTH_TIMEOUT_MS = 8000;
-const AI_TIMEOUT_MS = 25000;
+const AI_TIMEOUT_MS = 30000;
 const AUDIT_TIMEOUT_MS = 4000;
 
 const MAX_FILES = 10;
@@ -50,15 +50,19 @@ const EXTRACTION_PROMPT = [
   "Rules:",
   "1. Distinguish the ISSUER (seller / our company) from the CUSTOMER (buyer / client). The issuer's name, address, phone, email, bank and FPS details belong in companyProfile; the buyer belongs in clients and invoice.clientName. Never put our own company in clients.",
   "2. Return every distinct customer (buyer) as a client in clients. Every invoice.clientName MUST exactly match one of the names in clients.",
+  "2a. Capture ALL distinct people mentioned on the buyer side — including ATTN, Contact Person, billing and AP / accounting contacts — in clients[].contacts (name, role if visible, whatsapp, email). Keep top-level contactPerson / whatsapp / email populated from the primary contact for backward compatibility.",
   "3. Deduplicate repeated clients and products across all uploaded documents. Do not double-count totals.",
   "4. All monetary values are numeric HKD without currency symbols or commas. Use 0 if a value is unreadable. totalAmountHkd is the customer's total billed amount across the documents when visible.",
   "5. Dates use YYYY-MM-DD when readable; omit a date you cannot read.",
   "6. likelyStatus is \"paid\" only when the document is marked paid / receipt / 已付款 / 收據 / settled; otherwise use \"open_ar\".",
+  "6a. docType classifies each document strictly: QUOTATION / 報價單 / QT / QM -> \"quotation\"; RECEIPT / 收據 / marked PAID / 已付款 -> \"receipt\"; otherwise -> \"invoice\".",
+  "6b. sourceFileName is the exact filename of the uploaded file this document came from (use the file labels supplied before each uploaded file).",
+  "6c. lineItems lists each line on the document with name, qty, unitPriceHkd and amountHkd. Preserve the exact description, quantity, unit price and line amount shown on the document, even for service lines with no product SKU. Omit lineItems only when none are readable.",
   "7. Output ONLY a single valid JSON object with this exact shape and no extra text, no markdown:",
   "{",
-  "  \"clients\": [{\"name\": \"...\", \"contactPerson\": \"...\", \"whatsapp\": \"...\", \"email\": \"...\", \"totalAmountHkd\": 0, \"notes\": \"...\"}],",
+  "  \"clients\": [{\"name\": \"...\", \"contactPerson\": \"...\", \"whatsapp\": \"...\", \"email\": \"...\", \"contacts\": [{\"name\": \"...\", \"role\": \"...\", \"whatsapp\": \"...\", \"email\": \"...\"}], \"totalAmountHkd\": 0, \"notes\": \"...\"}],",
   "  \"products\": [{\"sku\": \"...\", \"name\": \"...\", \"unitPriceHkd\": 0, \"unitCostHkd\": 0}],",
-  "  \"invoices\": [{\"referenceNo\": \"...\", \"clientName\": \"...\", \"issueDate\": \"YYYY-MM-DD\", \"dueDate\": \"YYYY-MM-DD\", \"amountHkd\": 0, \"likelyStatus\": \"open_ar\", \"description\": \"...\"}],",
+  "  \"invoices\": [{\"referenceNo\": \"...\", \"clientName\": \"...\", \"docType\": \"quotation\", \"sourceFileName\": \"...\", \"issueDate\": \"YYYY-MM-DD\", \"dueDate\": \"YYYY-MM-DD\", \"amountHkd\": 0, \"likelyStatus\": \"open_ar\", \"description\": \"...\", \"lineItems\": [{\"name\": \"...\", \"qty\": 1, \"unitPriceHkd\": 0, \"amountHkd\": 0}]}],",
   "  \"companyProfile\": {\"brandName\": \"...\", \"address\": \"...\", \"phone\": \"...\", \"email\": \"...\", \"bankName\": \"...\", \"accountName\": \"...\", \"accountRef\": \"...\", \"paymentTerms\": \"...\"}",
   "}",
   "Omit optional fields you cannot read. Use empty arrays when there is nothing to report.",
@@ -75,11 +79,26 @@ interface UploadFile {
   base64: string;
 }
 
+interface ExtractedContact {
+  name: string;
+  role?: string;
+  whatsapp?: string;
+  email?: string;
+}
+
+interface ExtractedLineItem {
+  name: string;
+  qty?: number;
+  unitPriceHkd?: number;
+  amountHkd?: number;
+}
+
 interface ExtractedClient {
   name: string;
   contactPerson?: string;
   whatsapp?: string;
   email?: string;
+  contacts?: ExtractedContact[];
   totalAmountHkd?: number;
   notes?: string;
 }
@@ -94,11 +113,14 @@ interface ExtractedProduct {
 interface ExtractedInvoice {
   referenceNo?: string;
   clientName: string;
+  docType: "quotation" | "invoice" | "receipt";
+  sourceFileName?: string;
   issueDate?: string;
   dueDate?: string;
   amountHkd: number;
   likelyStatus: "paid" | "open_ar";
   description: string;
+  lineItems?: ExtractedLineItem[];
 }
 
 interface ExtractedCompanyProfile {
@@ -274,10 +296,12 @@ async function callMinimax(apiKey: string, files: UploadFile[]): Promise<string 
   const base = (
     Deno.env.get("MINIMAX_BASE_URL") || "https://api.minimax.io/anthropic"
   ).replace(/\/+$/, "");
-  const model = Deno.env.get("MINIMAX_MODEL") || "MiniMax-M2.5";
+  const envModel = (Deno.env.get("MINIMAX_MODEL") || "").trim();
+  const models = envModel ? [envModel] : ["MiniMax-M3.1-Flash", "MiniMax-M4-Highspeed", "MiniMax-M4"];
 
   const content: Record<string, unknown>[] = [];
   for (const file of files) {
+    content.push({ type: "text", text: "Uploaded file: " + file.name });
     if (file.mimeType === "application/pdf") {
       content.push({
         type: "document",
@@ -292,46 +316,55 @@ async function callMinimax(apiKey: string, files: UploadFile[]): Promise<string 
   }
   content.push({ type: "text", text: EXTRACTION_PROMPT });
 
-  try {
-    const response = await fetchWithTimeout(
-      base + "/v1/messages",
-      {
-        method: "POST",
-        headers: {
-          "x-api-key": apiKey,
-          "anthropic-version": "2023-06-01",
-          "Content-Type": "application/json",
+  for (const model of models) {
+    try {
+      const response = await fetchWithTimeout(
+        base + "/v1/messages",
+        {
+          method: "POST",
+          headers: {
+            "x-api-key": apiKey,
+            Authorization: "Bearer " + apiKey,
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: 4096,
+            thinking: { type: "adaptive" },
+            output_config: { effort: "low" },
+            messages: [{ role: "user", content }],
+          }),
         },
-        body: JSON.stringify({
+        AI_TIMEOUT_MS,
+      );
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => "");
+        console.error("minimax request failed", {
           model,
-          max_tokens: 8192,
-          messages: [{ role: "user", content }],
-        }),
-      },
-      AI_TIMEOUT_MS,
-    );
-    if (!response.ok) {
-      await response.text().catch(() => "");
-      console.error("minimax request failed with status " + String(response.status));
-      return null;
-    }
+          status: response.status,
+          body: safeMessage(errBody),
+        });
+        continue;
+      }
 
-    const data: unknown = await response.json();
-    const root = asRecord(data);
-    const blocks = root && Array.isArray(root.content) ? root.content : [];
-    const parts: string[] = [];
-    for (const block of blocks) {
-      const record = asRecord(block);
-      if (!record || record.type !== "text") continue;
-      const text = readString(record.text);
-      if (text) parts.push(text);
+      const data: unknown = await response.json();
+      const root = asRecord(data);
+      const blocks = root && Array.isArray(root.content) ? root.content : [];
+      const parts: string[] = [];
+      for (const block of blocks) {
+        const record = asRecord(block);
+        if (!record || record.type !== "text") continue;
+        const text = readString(record.text);
+        if (text) parts.push(text);
+      }
+      const joined = parts.join("\n").trim();
+      if (joined) return joined;
+    } catch (error) {
+      console.error("minimax request threw", { model, error: safeMessage(error) });
     }
-    const joined = parts.join("\n").trim();
-    return joined || null;
-  } catch (error) {
-    console.error("minimax request threw", safeMessage(error));
-    return null;
   }
+  return null;
 }
 
 async function callOpenRouter(apiKey: string, files: UploadFile[]): Promise<string | null> {
@@ -339,6 +372,7 @@ async function callOpenRouter(apiKey: string, files: UploadFile[]): Promise<stri
 
   const content: Record<string, unknown>[] = [];
   for (const file of files) {
+    content.push({ type: "text", text: "Uploaded file: " + file.name });
     const dataUri = "data:" + file.mimeType + ";base64," + file.base64;
     if (file.mimeType === "application/pdf") {
       content.push({
@@ -372,8 +406,12 @@ async function callOpenRouter(apiKey: string, files: UploadFile[]): Promise<stri
       AI_TIMEOUT_MS,
     );
     if (!response.ok) {
-      await response.text().catch(() => "");
-      console.error("openrouter request failed with status " + String(response.status));
+      const errBody = await response.text().catch(() => "");
+      console.error("openrouter request failed", {
+        model,
+        status: response.status,
+        body: safeMessage(errBody),
+      });
       return null;
     }
 
@@ -505,6 +543,73 @@ function sanitizeLikelyStatus(value: unknown): "paid" | "open_ar" {
   return "open_ar";
 }
 
+function sanitizeDocType(value: unknown): "quotation" | "invoice" | "receipt" {
+  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (normalized === "quotation") return "quotation";
+  if (normalized === "receipt") return "receipt";
+  return "invoice";
+}
+
+function sanitizeContacts(raw: unknown): ExtractedContact[] {
+  const rows = Array.isArray(raw) ? raw : [];
+  const contacts: ExtractedContact[] = [];
+  const seen = new Set<string>();
+  for (const entry of rows) {
+    if (contacts.length >= 20) break;
+    const row = asRecord(entry);
+    if (!row) continue;
+    const name = cleanText(row.name, 120);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const contact: ExtractedContact = { name };
+    const role = cleanText(row.role, 80);
+    if (role) contact.role = role;
+    const whatsapp = cleanText(row.whatsapp, 40);
+    if (whatsapp) contact.whatsapp = whatsapp;
+    const email = cleanEmail(row.email);
+    if (email) contact.email = email;
+    contacts.push(contact);
+  }
+  return contacts;
+}
+
+function mergeContacts(existing: ExtractedContact[], incoming: ExtractedContact[]): void {
+  for (const contact of incoming) {
+    const key = contact.name.toLowerCase();
+    const match = existing.find((candidate) => candidate.name.toLowerCase() === key);
+    if (match) {
+      if (!match.role && contact.role) match.role = contact.role;
+      if (!match.whatsapp && contact.whatsapp) match.whatsapp = contact.whatsapp;
+      if (!match.email && contact.email) match.email = contact.email;
+      continue;
+    }
+    if (existing.length < 20) existing.push(contact);
+  }
+}
+
+function sanitizeLineItems(raw: unknown): ExtractedLineItem[] {
+  const rows = Array.isArray(raw) ? raw : [];
+  const items: ExtractedLineItem[] = [];
+  for (const entry of rows) {
+    if (items.length >= 50) break;
+    const row = asRecord(entry);
+    if (!row) continue;
+    const name = cleanText(row.name, 240);
+    if (!name) continue;
+    const item: ExtractedLineItem = { name };
+    const qty = sanitizeMoney(row.qty);
+    if (qty !== undefined) item.qty = qty;
+    const unitPriceHkd = sanitizeMoney(row.unitPriceHkd);
+    if (unitPriceHkd !== undefined) item.unitPriceHkd = unitPriceHkd;
+    const amountHkd = sanitizeMoney(row.amountHkd);
+    if (amountHkd !== undefined) item.amountHkd = amountHkd;
+    items.push(item);
+  }
+  return items;
+}
+
 function sanitizeCompanyProfile(raw: unknown): ExtractedCompanyProfile | undefined {
   const row = asRecord(raw);
   if (!row) return undefined;
@@ -540,17 +645,27 @@ function sanitizeData(raw: Record<string, unknown>): ExtractedOnboardingData {
     const name = cleanText(row.name, 160);
     if (!name) continue;
     const key = name.toLowerCase();
-    const contactPerson = cleanText(row.contactPerson, 120);
-    const whatsapp = cleanText(row.whatsapp, 40);
-    const email = cleanEmail(row.email);
+    let contactPerson = cleanText(row.contactPerson, 120);
+    let whatsapp = cleanText(row.whatsapp, 40);
+    let email = cleanEmail(row.email);
     const totalAmountHkd = sanitizeMoney(row.totalAmountHkd);
     const notes = cleanText(row.notes, 400);
+    const contacts = sanitizeContacts(row.contacts);
+    if (contacts.length > 0) {
+      if (!contactPerson) contactPerson = contacts[0].name;
+      if (!whatsapp && contacts[0].whatsapp) whatsapp = contacts[0].whatsapp;
+      if (!email && contacts[0].email) email = contacts[0].email;
+    }
 
     const existing = clientByName.get(key);
     if (existing) {
       if (!existing.contactPerson && contactPerson) existing.contactPerson = contactPerson;
       if (!existing.whatsapp && whatsapp) existing.whatsapp = whatsapp;
       if (!existing.email && email) existing.email = email;
+      if (contacts.length > 0) {
+        existing.contacts = existing.contacts ?? [];
+        mergeContacts(existing.contacts, contacts);
+      }
       if (existing.totalAmountHkd === undefined && totalAmountHkd !== undefined) {
         existing.totalAmountHkd = totalAmountHkd;
       }
@@ -562,6 +677,12 @@ function sanitizeData(raw: Record<string, unknown>): ExtractedOnboardingData {
     if (contactPerson) client.contactPerson = contactPerson;
     if (whatsapp) client.whatsapp = whatsapp;
     if (email) client.email = email;
+    if (contacts.length > 0) {
+      client.contacts = contacts;
+      if (!client.contactPerson && contacts[0].name) client.contactPerson = contacts[0].name;
+      if (!client.whatsapp && contacts[0].whatsapp) client.whatsapp = contacts[0].whatsapp;
+      if (!client.email && contacts[0].email) client.email = contacts[0].email;
+    }
     if (totalAmountHkd !== undefined) client.totalAmountHkd = totalAmountHkd;
     if (notes) client.notes = notes;
     clients.push(client);
@@ -622,6 +743,9 @@ function sanitizeData(raw: Record<string, unknown>): ExtractedOnboardingData {
     const dueDate = sanitizeDate(row.dueDate);
     const amountHkd = sanitizeMoney(row.amountHkd) ?? 0;
     const likelyStatus = sanitizeLikelyStatus(row.likelyStatus);
+    const docType = sanitizeDocType(row.docType);
+    const sourceFileName = cleanText(row.sourceFileName, 200);
+    const lineItems = sanitizeLineItems(row.lineItems);
     const description =
       cleanText(row.description, 240) ||
       (referenceNo ? "Invoice " + referenceNo : "Imported invoice");
@@ -636,13 +760,16 @@ function sanitizeData(raw: Record<string, unknown>): ExtractedOnboardingData {
 
     const invoice: ExtractedInvoice = {
       clientName,
+      docType,
       amountHkd,
       likelyStatus,
       description,
     };
     if (referenceNo) invoice.referenceNo = referenceNo;
+    if (sourceFileName) invoice.sourceFileName = sourceFileName;
     if (issueDate) invoice.issueDate = issueDate;
     if (dueDate) invoice.dueDate = dueDate;
+    if (lineItems.length > 0) invoice.lineItems = lineItems;
     invoices.push(invoice);
   }
 

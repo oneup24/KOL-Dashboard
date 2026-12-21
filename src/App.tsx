@@ -7,6 +7,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { CrmEntitiesProvider } from "@/context/CrmEntitiesContext";
 import { SettlementsProvider } from "@/context/SettlementsContext";
 import { CommerceProvider } from "@/context/CommerceContext";
+import { DocumentInboxProvider } from "@/context/DocumentInboxContext";
 import { SalesCampaignsProvider } from "@/context/SalesCampaignsContext";
 import { AdSpendProvider } from "@/context/AdSpendContext";
 import { MessageTemplatesProvider } from "@/components/shared/MessageTemplatesProvider";
@@ -27,6 +28,7 @@ import ApplicationsPage from "@/pages/ApplicationsPage";
 import SettingsPage from "@/pages/SettingsPage";
 import SettlementsPage from "@/pages/SettlementsPage";
 import CommercePage from "@/pages/CommercePage";
+import DocumentInboxPage from "@/pages/DocumentInboxPage";
 import PublicCampaignPage from "@/pages/public/PublicCampaignPage";
 import PublicConfirmPage from "@/pages/public/PublicConfirmPage";
 import NotFoundPage from "@/pages/NotFoundPage";
@@ -89,11 +91,13 @@ const App = () => (
                       <CrmEntitiesProvider>
                         <SettlementsProvider>
                           <CommerceProvider>
-                            <SalesCampaignsProvider>
-                              <AdSpendProvider>
-                                <DashboardLayout />
-                              </AdSpendProvider>
-                            </SalesCampaignsProvider>
+                            <DocumentInboxProvider>
+                              <SalesCampaignsProvider>
+                                <AdSpendProvider>
+                                  <DashboardLayout />
+                                </AdSpendProvider>
+                              </SalesCampaignsProvider>
+                            </DocumentInboxProvider>
                           </CommerceProvider>
                         </SettlementsProvider>
                       </CrmEntitiesProvider>
@@ -101,6 +105,7 @@ const App = () => (
                   >
                     <Route path="/" element={<Navigate to="/overview" replace />} />
                     <Route path="/overview" element={<OverviewPage />} />
+                    <Route path="/inbox" element={<DocumentInboxPage />} />
 
                     {/* CRM — one tailored screen per counterparty group. */}
                     <Route path="/crm/clients" element={<CrmSectionPage type="client" />} />

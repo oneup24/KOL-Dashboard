@@ -9,13 +9,26 @@ import {
   UserCog,
   X,
 } from "lucide-react";
+import CommerceStatusBadge from "@/components/commerce/CommerceStatusBadge";
+import OrderPreviewModal from "@/components/commerce/OrderPreviewModal";
 import EntityDialog from "@/components/crm/EntityDialog";
 import SettlementStatusBadge from "@/components/shared/SettlementStatusBadge";
+import { useCommerce } from "@/context/CommerceContext";
 import { useCrmEntities, type StoredEntityType } from "@/context/CrmEntitiesContext";
 import { useSettlements } from "@/context/SettlementsContext";
+import {
+  CLIENT_STAGE_LABELS,
+  clientStageBadgeClass,
+  clientStageOf,
+} from "@/utils/clientStages";
 import { daysOverdue, todayIso } from "@/utils/cashflow";
 import { formatDay, formatHkd } from "@/utils/format";
-import type { CrmEntity, PayoutMethod, SettlementRecord } from "@/types";
+import type {
+  CrmContact,
+  CrmEntity,
+  PayoutMethod,
+  SettlementRecord,
+} from "@/types";
 
 interface EntityDetailDrawerProps {
   entity: CrmEntity;
@@ -63,8 +76,10 @@ const isOverdue = (record: SettlementRecord): boolean =>
  */
 const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) => {
   const { getEntityById } = useCrmEntities();
-  const { settlements } = useSettlements();
+  const { settlements, toggleSettlementVerified } = useSettlements();
+  const { orders, toggleOrderVerified } = useCommerce();
   const [editOpen, setEditOpen] = useState(false);
+  const [previewOrderId, setPreviewOrderId] = useState<string | null>(null);
 
   // Read the live record so an edit inside the drawer shows up immediately.
   const live = getEntityById(entity.id) ?? entity;
@@ -76,11 +91,11 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
   // Escape closes the drawer — unless the edit dialog is open on top of it.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !editOpen) onClose();
+      if (event.key === "Escape" && !editOpen && !previewOrderId) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, editOpen]);
+  }, [onClose, editOpen, previewOrderId]);
 
   const ledgerRows = useMemo(
     () =>
@@ -98,6 +113,7 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
           (record) => record.entityId === live.id && record.category === category,
         )
       : [];
+    const drafts = relevant.filter((record) => record.status === "draft");
     const billed = relevant
       .filter((record) => record.status !== "draft")
       .reduce((sum, record) => sum + record.amountHkd, 0);
@@ -112,6 +128,8 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
       baseline,
       billed,
       total: baseline + billed,
+      draftTotal: drafts.reduce((sum, record) => sum + record.amountHkd, 0),
+      draftCount: drafts.length,
       openTotal: open.reduce((sum, record) => sum + record.amountHkd, 0),
       openCount: open.length,
       overdueTotal: overdue.reduce((sum, record) => sum + record.amountHkd, 0),
@@ -119,6 +137,49 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
       nextDue: dueDates[0],
     };
   }, [settlements, live.id, live.historicalAmountHkd, kind]);
+
+  const clientOrders = useMemo(
+    () =>
+      orders
+        .filter((order) => order.clientEntityId === live.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [orders, live.id],
+  );
+
+  const quoted = useMemo(() => {
+    const openQuotes = clientOrders.filter(
+      (order) =>
+        order.orderType === "quotation" &&
+        order.status !== "cancelled" &&
+        order.status !== "invoiced",
+    );
+    return {
+      total: openQuotes.reduce((sum, order) => sum + order.totalHkd, 0),
+      count: openQuotes.length,
+    };
+  }, [clientOrders]);
+
+  const previewOrder = previewOrderId
+    ? orders.find((order) => order.id === previewOrderId) ?? null
+    : null;
+
+  const displayContacts = useMemo<CrmContact[]>(() => {
+    if (live.contacts && live.contacts.length > 0) return live.contacts;
+    if (live.contactPerson || live.whatsapp || live.email) {
+      return [
+        {
+          id: "legacy-primary",
+          name: live.contactPerson?.trim() || live.name,
+          whatsapp: live.whatsapp.trim() || undefined,
+          email: live.email.trim() || undefined,
+          isPrimary: true,
+        },
+      ];
+    }
+    return [];
+  }, [live]);
+
+  const clientStage = clientStageOf(live.clientStage);
 
   const wa = waDigits(live.whatsapp);
   const dialogType: StoredEntityType | null =
@@ -156,16 +217,27 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
                   {live.category}
                 </span>
               ) : null}
-              <span
-                className={
-                  "px-2 py-0.5 text-[10px] font-medium rounded-full border " +
-                  (live.status === "active"
-                    ? "bg-emerald-100 text-emerald-700 border-emerald-200"
-                    : "bg-slate-100 text-slate-600 border-slate-200")
-                }
-              >
-                {live.status === "active" ? "Active" : "Inactive"}
-              </span>
+              {kind === "client" ? (
+                <span
+                  className={
+                    "px-2 py-0.5 text-[10px] font-medium rounded-full border " +
+                    clientStageBadgeClass(clientStage)
+                  }
+                >
+                  {CLIENT_STAGE_LABELS[clientStage]}
+                </span>
+              ) : (
+                <span
+                  className={
+                    "px-2 py-0.5 text-[10px] font-medium rounded-full border " +
+                    (live.status === "active"
+                      ? "bg-emerald-100 text-emerald-700 border-emerald-200"
+                      : "bg-slate-100 text-slate-600 border-slate-200")
+                  }
+                >
+                  {live.status === "active" ? "Active" : "Inactive"}
+                </span>
+              )}
             </div>
             <h2 className="text-lg font-semibold text-slate-900 mt-1 break-words">
               {live.name}
@@ -198,42 +270,107 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
-          {/* Contact actions */}
+          {/* Multi-contact list */}
           <section>
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Contact
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {wa ? (
-                <a
-                  href={"https://wa.me/" + wa}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                >
-                  <MessageCircle size={13} /> WhatsApp {live.whatsapp}
-                </a>
-              ) : (
-                <span className="text-xs text-slate-400">No WhatsApp on file</span>
-              )}
-              {live.email ? (
-                <a
-                  href={"mailto:" + live.email}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#0066cc]/20 bg-[#0066cc]/5 text-[#0066cc] hover:bg-[#0066cc]/10"
-                >
-                  <Mail size={13} /> {live.email}
-                </a>
-              ) : (
-                <span className="text-xs text-slate-400">No email on file</span>
-              )}
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Contacts ({displayContacts.length})
+              </p>
+              {live.contactPerson && displayContacts.length === 0 ? (
+                <span className="text-[11px] text-slate-400">
+                  Legacy contact only
+                </span>
+              ) : null}
             </div>
+            {displayContacts.length === 0 ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {wa ? (
+                  <a
+                    href={"https://wa.me/" + wa}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                  >
+                    <MessageCircle size={13} /> WhatsApp {live.whatsapp}
+                  </a>
+                ) : null}
+                {live.email ? (
+                  <a
+                    href={"mailto:" + live.email}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#0066cc]/20 bg-[#0066cc]/5 text-[#0066cc] hover:bg-[#0066cc]/10"
+                  >
+                    <Mail size={13} /> {live.email}
+                  </a>
+                ) : null}
+                {!wa && !live.email ? (
+                  <span className="text-xs text-slate-400">No contacts on file</span>
+                ) : null}
+              </div>
+            ) : (
+              <ul className="mt-2 space-y-2">
+                {displayContacts.map((contact) => {
+                  const contactWa = contact.whatsapp
+                    ? waDigits(contact.whatsapp)
+                    : "";
+                  return (
+                    <li
+                      key={contact.id}
+                      className="rounded-lg border border-slate-200/80 bg-white px-3 py-2.5"
+                    >
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-semibold text-slate-900 break-words">
+                          {contact.name}
+                        </span>
+                        {contact.role ? (
+                          <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                            {contact.role}
+                          </span>
+                        ) : null}
+                        {contact.isPrimary ? (
+                          <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-[#0066cc]/10 text-[#0066cc] border border-[#0066cc]/20">
+                            Primary
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {contact.whatsapp ? (
+                          <a
+                            href={"https://wa.me/" + contactWa}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 max-w-full"
+                          >
+                            <MessageCircle size={12} className="shrink-0" />
+                            <span className="break-all">{contact.whatsapp}</span>
+                          </a>
+                        ) : null}
+                        {contact.email ? (
+                          <a
+                            href={"mailto:" + contact.email}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-lg border border-[#0066cc]/20 bg-[#0066cc]/5 text-[#0066cc] hover:bg-[#0066cc]/10 max-w-full"
+                          >
+                            <Mail size={12} className="shrink-0" />
+                            <span className="break-all">{contact.email}</span>
+                          </a>
+                        ) : null}
+                        {!contact.whatsapp && !contact.email ? (
+                          <span className="text-[11px] text-slate-400">
+                            No phone or email
+                          </span>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
 
           {/* Financial summary */}
           <section>
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               {kind === "client"
-                ? "Revenue"
+                ? "Client Money"
                 : kind === "supplier"
                   ? "Spend"
                   : "Monthly payout"}
@@ -242,7 +379,18 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2">
                 <div className="rounded-lg bg-slate-50 border border-slate-100 px-3 py-2.5">
                   <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-                    Total Revenue
+                    Quoted Value
+                  </p>
+                  <p className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                    {formatHkd(quoted.total)}
+                  </p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    {quoted.count} open quotation{quoted.count === 1 ? "" : "s"}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-slate-50 border border-slate-100 px-3 py-2.5">
+                  <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                    Invoiced Value
                   </p>
                   <p className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
                     {formatHkd(money.total)}
@@ -250,6 +398,11 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
                   <p className="text-[10px] text-slate-400 mt-0.5">
                     {formatHkd(money.baseline)} baseline + {formatHkd(money.billed)} invoiced
                   </p>
+                  {money.draftCount > 0 ? (
+                    <p className="text-[10px] text-amber-600 mt-0.5 tabular-nums">
+                      + {formatHkd(money.draftTotal)} draft pending ({money.draftCount})
+                    </p>
+                  ) : null}
                 </div>
                 <div className="rounded-lg bg-slate-50 border border-slate-100 px-3 py-2.5">
                   <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
@@ -261,22 +414,11 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
                   <p className="text-[10px] text-slate-400 mt-0.5">
                     {money.openCount} invoice{money.openCount === 1 ? "" : "s"}
                   </p>
-                </div>
-                <div className="rounded-lg bg-slate-50 border border-slate-100 px-3 py-2.5">
-                  <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
-                    Overdue AR
-                  </p>
-                  <p
-                    className={
-                      "text-lg font-bold tabular-nums mt-0.5 " +
-                      (money.overdueTotal > 0 ? "text-rose-600" : "text-slate-900")
-                    }
-                  >
-                    {formatHkd(money.overdueTotal)}
-                  </p>
-                  <p className="text-[10px] text-slate-400 mt-0.5">
-                    {money.overdueCount} late
-                  </p>
+                  {money.overdueCount > 0 ? (
+                    <p className="text-[10px] text-rose-600 mt-0.5 tabular-nums">
+                      {formatHkd(money.overdueTotal)} overdue ({money.overdueCount})
+                    </p>
+                  ) : null}
                 </div>
               </div>
             ) : kind === "supplier" ? (
@@ -338,6 +480,116 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
               </div>
             )}
           </section>
+
+          {/* Quotations & Orders (clients) */}
+          {kind === "client" ? (
+            <section>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Quotations &amp; Orders
+                </p>
+                <span className="text-[11px] text-slate-400 tabular-nums">
+                  {clientOrders.length} total
+                </span>
+              </div>
+              {clientOrders.length === 0 ? (
+                <p className="mt-2 text-xs text-slate-400 rounded-lg border border-dashed border-slate-200 px-3 py-3">
+                  No quotations or orders yet. Confirmed quotations from the Document
+                  Inbox appear here.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-2">
+                  {clientOrders.map((order) => {
+                    const reference = order.referenceNo || order.id;
+                    const lineSummary =
+                      order.lineItems.length === 0
+                        ? "No line items"
+                        : order.lineItems
+                            .map(
+                              (line) =>
+                                line.quantity + " × " + (line.name || line.sku),
+                            )
+                            .join(" · ");
+                    return (
+                      <li
+                        key={order.id}
+                        className="rounded-lg border border-slate-200/80 bg-white px-3 py-2.5"
+                      >
+                        <div className="flex items-start gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewOrderId(order.id)}
+                            className="min-w-0 flex-1 text-left group"
+                            title="Open order preview"
+                          >
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-semibold text-slate-900 break-all group-hover:text-[#0066cc] group-hover:underline">
+                                {reference}
+                              </span>
+                              <span className="px-1.5 py-0.5 text-[10px] font-medium rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                                {order.orderType === "quotation"
+                                  ? "Quotation"
+                                  : "Sales Order"}
+                              </span>
+                              <CommerceStatusBadge status={order.status} />
+                              {order.issueDate ? (
+                                <span className="text-[10px] text-slate-400 tabular-nums">
+                                  Issued {formatDay(order.issueDate)}
+                                </span>
+                              ) : null}
+                            </div>
+                            <p className="text-xs text-slate-600 mt-1 break-words">
+                              {lineSummary}
+                            </p>
+                            <p className="text-sm font-semibold text-slate-900 tabular-nums mt-1">
+                              {formatHkd(order.totalHkd)}
+                            </p>
+                          </button>
+                          <div className="flex flex-col items-end gap-1.5 shrink-0">
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={order.verified === true}
+                                onChange={(event) =>
+                                  toggleOrderVerified(order.id, event.target.checked)
+                                }
+                                aria-label={"已核對 " + reference}
+                                title="已核對 Verified"
+                                className="h-3.5 w-3.5 rounded border-slate-300 accent-emerald-600 focus:ring-emerald-500"
+                              />
+                              <span>已核對</span>
+                            </label>
+                            <label
+                              className="inline-flex items-center gap-1.5 text-[11px] font-medium"
+                              title="已導入 — imported from Document Inbox"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={order.importedFromInbox === true}
+                                disabled
+                                readOnly
+                                aria-label={"已導入 " + reference}
+                                className="h-3.5 w-3.5 rounded border-slate-300 accent-emerald-600 disabled:opacity-100"
+                              />
+                              <span
+                                className={
+                                  order.importedFromInbox
+                                    ? "text-emerald-600"
+                                    : "text-slate-400"
+                                }
+                              >
+                                已導入
+                              </span>
+                            </label>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          ) : null}
 
           {/* External folder */}
           {live.folderUrl ? (
@@ -414,8 +666,101 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
             </section>
           ) : null}
 
-          {/* Recent settlements */}
-          {ledgerRows.length > 0 ? (
+          {/* Invoices & Settlements (clients) / recent ledger rows (other types) */}
+          {kind === "client" ? (
+            <section>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Invoices &amp; Settlements
+                </p>
+                <span className="text-[11px] text-slate-400 tabular-nums">
+                  {ledgerRows.length} total
+                </span>
+              </div>
+              {ledgerRows.length === 0 ? (
+                <p className="mt-2 text-xs text-slate-400 rounded-lg border border-dashed border-slate-200 px-3 py-3">
+                  No invoices or settlements yet. Imported invoices and receipts land
+                  here as drafts.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-2">
+                  {ledgerRows.map((record) => {
+                    const reference = record.referenceId || record.id;
+                    return (
+                      <li
+                        key={record.id}
+                        className="rounded-lg border border-slate-200/80 bg-white px-3 py-2.5"
+                      >
+                        <div className="flex items-start gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-semibold text-slate-900 break-all">
+                                {reference}
+                              </span>
+                              <SettlementStatusBadge status={record.status} />
+                            </div>
+                            <p className="text-xs text-slate-600 mt-1 break-words">
+                              {record.description}
+                            </p>
+                            <div className="flex items-center gap-2 flex-wrap mt-1">
+                              <p className="text-sm font-semibold text-slate-900 tabular-nums">
+                                {formatHkd(record.amountHkd)}
+                              </p>
+                              <span className="text-[10px] text-slate-400">
+                                {record.dueDate
+                                  ? "Due " + formatDay(record.dueDate)
+                                  : "No due date"}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex flex-col items-end gap-1.5 shrink-0">
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={record.verified === true}
+                                onChange={(event) =>
+                                  toggleSettlementVerified(
+                                    record.id,
+                                    event.target.checked,
+                                  )
+                                }
+                                aria-label={"已核對 " + reference}
+                                title="已核對 Verified — amount stays frozen once locked"
+                                className="h-3.5 w-3.5 rounded border-slate-300 accent-emerald-600 focus:ring-emerald-500"
+                              />
+                              <span>已核對</span>
+                            </label>
+                            <label
+                              className="inline-flex items-center gap-1.5 text-[11px] font-medium"
+                              title="已導入 — imported from Document Inbox"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={record.importedFromInbox === true}
+                                disabled
+                                readOnly
+                                aria-label={"已導入 " + reference}
+                                className="h-3.5 w-3.5 rounded border-slate-300 accent-emerald-600 disabled:opacity-100"
+                              />
+                              <span
+                                className={
+                                  record.importedFromInbox
+                                    ? "text-emerald-600"
+                                    : "text-slate-400"
+                                }
+                              >
+                                已導入
+                              </span>
+                            </label>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          ) : ledgerRows.length > 0 ? (
             <section>
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Recent ledger rows
@@ -446,6 +791,13 @@ const EntityDetailDrawer = ({ entity, type, onClose }: EntityDetailDrawerProps) 
           ) : null}
         </div>
       </aside>
+
+      {previewOrder ? (
+        <OrderPreviewModal
+          order={previewOrder}
+          onClose={() => setPreviewOrderId(null)}
+        />
+      ) : null}
 
       {editOpen && dialogType ? (
         <EntityDialog

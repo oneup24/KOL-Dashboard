@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Outlet } from "react-router-dom";
 import Header from "@/components/layout/Header";
 import PageContainer from "@/components/layout/PageContainer";
 import Sidebar from "@/components/layout/Sidebar";
 import SupabaseSyncBanner from "@/components/shared/SupabaseSyncBanner";
 import SyncBanner from "@/components/shared/SyncBanner";
+import { useDocumentInbox } from "@/context/DocumentInboxContext";
 import { UI_VERSION, navItems, navSections } from "@/data/dashboardMeta";
+import type { NavItem } from "@/types";
 
 /**
  * The sidebar starts open on a desktop and closed on a phone.
@@ -19,12 +21,25 @@ const startsOpen = (): boolean =>
 
 const DashboardLayout = () => {
   const [isSidebarOpen, setSidebarOpen] = useState<boolean>(startsOpen);
+  const { pendingCount } = useDocumentInbox();
+
+  /** The inbox badge is live: pending items waiting for 已核對 / 已導入. */
+  const liveNavItems = useMemo<NavItem[]>(
+    () =>
+      navItems.map((item) =>
+        item.id === "inbox"
+          ? { ...item, badge: pendingCount > 0 ? pendingCount : undefined }
+          : item,
+      ),
+    [pendingCount],
+  );
+
   return (
     <div className="flex h-screen bg-slate-50 overflow-hidden font-sans">
       <Sidebar
         isOpen={isSidebarOpen}
         onClose={() => setSidebarOpen(false)}
-        navItems={navItems}
+        navItems={liveNavItems}
         navSections={navSections}
         uiVersion={`${UI_VERSION.id} · ${UI_VERSION.codename}`}
       />
