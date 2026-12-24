@@ -22,11 +22,11 @@ import type { Campaign, Platform, PublicCampaign } from "@/types";
 const defaultFeeText = (campaign: Campaign): string => {
   switch (campaign.feeModel) {
     case "flat":
-      return `Flat fee of $${campaign.feePerKol.toLocaleString("en-US")} per KOL`;
+      return `Flat fee of HK$${campaign.feePerKol.toLocaleString("en-US")} per KOL`;
     case "commission":
       return `${campaign.commissionPct}% commission per sale`;
     case "flat_commission":
-      return `Flat fee of $${campaign.feePerKol.toLocaleString("en-US")} plus ${campaign.commissionPct}% commission`;
+      return `Flat fee of HK$${campaign.feePerKol.toLocaleString("en-US")} plus ${campaign.commissionPct}% commission`;
     default:
       return "A special gift for every selected KOL";
   }
@@ -134,5 +134,9 @@ export const parsePublicCampaign = (payload: unknown): PublicCampaign | null => 
     postEndDate: asString(raw.postEndDate),
     storeIds: asStringArray(raw.storeIds),
     customQuestions: asObjectArray(raw.customQuestions),
+    // Only present if a future server payload includes it; the current
+    // public-campaign function does not send brandName, so pages fall back
+    // to the neutral "LegionOne" brand.
+    brandName: asString(raw.brandName).trim() || undefined,
   };
 };

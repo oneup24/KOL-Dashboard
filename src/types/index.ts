@@ -86,7 +86,7 @@ export interface Kol {
   niches: string[];
   region: string;
   tier: KolTier;
-  rateCard: string; // display string e.g. "$1,200"
+  rateCard: string; // display string e.g. "HK$1,200"
   source: KolSource;
   status: KolStatus;
   rating: number; // 0-100 internal score
@@ -542,7 +542,7 @@ export interface Campaign {
   variants: CampaignVariant[];
   // Content requirements (structured)
   mandatoryTags: string[]; // e.g. ["#AGSSummer"]
-  mandatoryMentions: string[]; // e.g. ["@fxcreations"]
+  mandatoryMentions: string[]; // e.g. ["@yourbrand"]
   disclosureText: string; // HK ad labelling, e.g. "#廣告 Advertisement"
   // Money
   feeModel: CampaignFeeModel;
@@ -562,8 +562,8 @@ export interface Campaign {
   // Promo code — configured by the campaign owner
   /**
    * The promo code pattern for this campaign. The owner sets it.
-   *   "FX-{campaign}-{kol}"  -> a unique code per KOL, e.g. FX-AGS-042
-   *   "FXSUMMER20"           -> one shared code for every KOL in the campaign
+   *   "{campaign}-{kol}"     -> a unique code per KOL, e.g. AGS-042
+   *   "SUMMER20"             -> one shared code for every KOL in the campaign
    *   ""                     -> no promo code for this campaign
    */
   promoCodeTemplate: string;
@@ -654,6 +654,11 @@ export interface PublicCampaign {
    * it, so it is optional.
    */
   region?: string;
+  /**
+   * Optional public brand name supplied by the campaign payload. Public
+   * pages fall back to the neutral "LegionOne" brand when absent.
+   */
+  brandName?: string;
 }
 export interface ReportSummary {
   label: string;
@@ -1334,11 +1339,8 @@ export interface MessageLogEntry {
 export type GrowthTimelineMode = "revenue_vs_marketing" | "net_vs_outflow";
 
 /**
- * One month on the executive growth timeline.
- *
- * A month the ledger holds no records for is filled with a deterministic
- * baseline, clearly flagged, so the chart always shows a trend rather than a
- * flat empty line. The baseline is a fixed ramp — never random.
+ * One month on the executive growth timeline, built only from live ledger,
+ * campaign, commerce and ad spend records.
  */
 export interface BusinessGrowthMonth {
   /** "YYYY-MM" */
@@ -1355,6 +1357,4 @@ export interface BusinessGrowthMonth {
   momGrowthPct: number;
   kolCampaignsRunning: number;
   salesCampaignsRunning: number;
-  /** True when the month is a deterministic baseline rather than live data. */
-  isBaseline: boolean;
 }

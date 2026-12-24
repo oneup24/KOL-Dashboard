@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Eye, MessageSquare, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { useMessageTemplates } from "@/components/shared/MessageTemplatesProvider";
+import { useAuth } from "@/context/AuthContext";
 import { MESSAGE_VARIABLES, renderTemplate } from "@/data/messageTemplates";
 import type { MessageChannel, MessageScope } from "@/types";
 
@@ -10,7 +11,7 @@ interface MessageTemplatesDialogProps {
 
 /** Sample values used by the preview button. */
 const SAMPLE_VARS: Record<string, string> = {
-  brand_name: "FX Creations",
+  brand_name: "Your Brand",
   kol_name: "Elena H.",
   handle: "@elena_styles",
   whatsapp: "+852 9123 4567",
@@ -33,8 +34,8 @@ const SAMPLE_VARS: Record<string, string> = {
   variant: "Pro Backpack — Sand",
   promo_code: "SUM-001",
   discount: "10%",
-  store_name: "Flagship — Causeway Bay",
-  store_address: "Shop 218, 2/F, Hysan Place, Causeway Bay, Hong Kong",
+  store_name: "Main Store",
+  store_address: "Main Store Address",
   store_hours: "11:00 – 22:00",
   store_phone: "+852 2882 1218",
   ref: "APP-20261023-4F2A",
@@ -73,6 +74,18 @@ const CHANNEL_OPTIONS: MessageChannel[] = ["whatsapp", "messenger", "email", "co
 const MessageTemplatesDialog = ({ onClose }: MessageTemplatesDialogProps) => {
   const { templates, updateTemplateBody, addTemplate, deleteTemplate, resetTemplates } =
     useMessageTemplates();
+  const { brandName, workspaceStores } = useAuth();
+  const previewVars = useMemo<Record<string, string>>(() => {
+    const primaryStore = workspaceStores[0];
+    return {
+      ...SAMPLE_VARS,
+      brand_name: brandName.trim() || "Your Brand",
+      store_name: primaryStore?.name || "Main Store",
+      store_address: primaryStore?.address || "Main Store Address",
+      store_hours: primaryStore?.hours || SAMPLE_VARS.store_hours,
+      store_phone: primaryStore?.phone || SAMPLE_VARS.store_phone,
+    };
+  }, [brandName, workspaceStores]);
   const [selectedId, setSelectedId] = useState<string>(templates[0]?.id ?? "");
   const [draft, setDraft] = useState<string>("");
   const [preview, setPreview] = useState<string | null>(null);
@@ -392,7 +405,7 @@ const MessageTemplatesDialog = ({ onClose }: MessageTemplatesDialogProps) => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPreview(renderTemplate(body, SAMPLE_VARS))}
+                    onClick={() => setPreview(renderTemplate(body, previewVars))}
                     className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-xs font-medium hover:bg-slate-50"
                   >
                     <Eye size={14} /> Preview
@@ -402,7 +415,7 @@ const MessageTemplatesDialog = ({ onClose }: MessageTemplatesDialogProps) => {
                 {preview !== null ? (
                   <div className="mt-4">
                     <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-2">
-                      Preview (sample data)
+                      Preview (live workspace data where available)
                     </p>
                     <pre className="text-xs text-slate-700 whitespace-pre-wrap break-words font-sans leading-relaxed bg-slate-50 border border-slate-200 rounded-lg p-3">
                       {preview}

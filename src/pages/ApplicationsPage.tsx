@@ -13,6 +13,7 @@ import { useKol } from "@/context/KolContext";
 import { useSheets } from "@/context/SheetsContext";
 import { findStore } from "@/data/stores";
 import type { ExportRow } from "@/utils/export";
+import { displayKolEr } from "@/utils/kolMetrics";
 import type { Application, ApplicationStatus, Campaign, Kol } from "@/types";
 
 const statusFilters: ("All" | ApplicationStatus)[] = [
@@ -70,7 +71,7 @@ const ApplicationsPage = () => {
           Handle: kol?.handle ?? "",
           Platform: kol?.primaryPlatform ?? "",
           Followers: kol?.followers ?? 0,
-          "Eng. rate %": kol?.er ?? 0,
+          "Eng. rate %": kol ? displayKolEr(kol) : 0,
           WhatsApp: kol?.whatsapp ?? "",
           Email: kol?.email ?? "",
           Status: a.status,

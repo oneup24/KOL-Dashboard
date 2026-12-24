@@ -10,11 +10,14 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import ReportEmptyState from "@/components/reports/ReportEmptyState";
 import SectionCard from "@/components/shared/SectionCard";
+import { useAdSpend } from "@/context/AdSpendContext";
 import { useCampaigns } from "@/context/CampaignsContext";
 import { useCommerce } from "@/context/CommerceContext";
 import { useSalesCampaigns } from "@/context/SalesCampaignsContext";
 import { useSettlements } from "@/context/SettlementsContext";
+import { leafAdRows } from "@/utils/adSpend";
 import { formatHkd } from "@/utils/format";
 import type { BusinessGrowthMonth, GrowthTimelineMode } from "@/types";
 
@@ -47,37 +50,21 @@ const monthBounds = (key: string): { first: string; last: string } => {
 };
 
 /**
- * The fixed ramp used to fill a month the ledger has no records for.
- *
- * Deterministic on purpose: the same data always draws the same chart, so
- * two reviews of the same month look the same. Never random.
- */
-const BASELINE_RAMP = [0.45, 0.6, 0.75];
-
-/** Used when the ledger has no month with data at all. */
-const NOMINAL_BASELINE = [
-  { revenue: 12000, spend: 6000 },
-  { revenue: 18000, spend: 9000 },
-  { revenue: 24000, spend: 12000 },
-];
-
-/**
  * The executive growth timeline.
  *
  * One chart answering the question a boss actually asks: is the business
  * growing faster than the money we put into marketing? Revenue and net
  * cashflow come from the settlements ledger, marketing spend from KOL
- * payouts, pipeline activity from the order book and the sales pools.
- *
- * Where the ledger is thin, the missing months are filled with a fixed
- * baseline and labelled as such — a flat empty chart tells the boss nothing,
- * and an invented number without a label would tell them something false.
+ * payouts, ad spend rows and manual campaign actuals, and pipeline activity
+ * from the order book and the sales pools. Months with no records stay at
+ * zero — nothing is invented to make the chart look busier.
  */
 const BusinessGrowthTimeline = () => {
   const { settlements } = useSettlements();
   const { orders } = useCommerce();
   const { campaigns } = useCampaigns();
   const { salesCampaigns } = useSalesCampaigns();
+  const { adRows } = useAdSpend();
   const [mode, setMode] = useState<GrowthTimelineMode>("revenue_vs_marketing");
 
   /** The last six calendar months, oldest first. */
@@ -114,7 +101,6 @@ const BusinessGrowthTimeline = () => {
         momGrowthPct: 0,
         kolCampaignsRunning: 0,
         salesCampaignsRunning: 0,
-        isBaseline: false,
       });
     }
 
@@ -126,12 +112,43 @@ const BusinessGrowthTimeline = () => {
       if (record.direction === "in" && record.category === "client_invoice") {
         bucket.revenueInHkd += record.amountHkd;
       }
-      if (record.category === "kol_payout") {
+      if (record.category === "kol_payout" && record.direction === "out") {
         bucket.marketingSpendHkd += record.amountHkd;
       }
       if (record.direction === "out") {
         bucket.totalOutflowHkd += record.amountHkd;
       }
+    }
+
+    // Live ad spend rows: leaf rows by period (or last update when no period).
+    const parentPeriods = new Map<string, string>();
+    for (const row of adRows) {
+      if (!row.parentId) parentPeriods.set(row.id, row.period);
+    }
+    for (const row of leafAdRows(adRows)) {
+      const period =
+        row.period || (row.parentId ? parentPeriods.get(row.parentId) ?? "" : "");
+      const key = /^\d{4}-\d{2}/.test(period)
+        ? period.slice(0, 7)
+        : row.updatedAt.slice(0, 7);
+      const bucket = buckets.get(key);
+      if (!bucket) continue;
+      bucket.marketingSpendHkd += row.spendHkd;
+      bucket.totalOutflowHkd += row.spendHkd;
+    }
+
+    // Manual campaign actual spend, attributed to the campaign's end month.
+    for (const campaign of campaigns) {
+      const spend =
+        typeof campaign.actualSpendHkd === "number" && campaign.actualSpendHkd > 0
+          ? campaign.actualSpendHkd
+          : 0;
+      if (spend === 0) continue;
+      const key = (campaign.endDate || campaign.updatedAt).slice(0, 7);
+      const bucket = buckets.get(key);
+      if (!bucket) continue;
+      bucket.marketingSpendHkd += spend;
+      bucket.totalOutflowHkd += spend;
     }
 
     for (const order of orders) {
@@ -151,41 +168,6 @@ const BusinessGrowthTimeline = () => {
 
     const rows = windowMonths.map((key) => buckets.get(key) as BusinessGrowthMonth);
 
-    /*
-     * Fill the thin months. A month with no records at all becomes a
-     * clearly labelled baseline, derived from the earliest real month so the
-     * trendline still reads as a trend.
-     */
-    const live = rows.filter(
-      (row) =>
-        row.revenueInHkd > 0 || row.marketingSpendHkd > 0 || row.totalOutflowHkd > 0,
-    );
-    if (live.length < 4) {
-      const anchor = live[0] ?? null;
-      let emptyIndex = 0;
-      for (const row of rows) {
-        if (
-          row.revenueInHkd > 0 ||
-          row.marketingSpendHkd > 0 ||
-          row.totalOutflowHkd > 0
-        ) {
-          continue;
-        }
-        const step = BASELINE_RAMP[Math.min(emptyIndex, BASELINE_RAMP.length - 1)];
-        const nominal =
-          NOMINAL_BASELINE[Math.min(emptyIndex, NOMINAL_BASELINE.length - 1)];
-        emptyIndex += 1;
-        row.revenueInHkd = anchor
-          ? Math.round(anchor.revenueInHkd * step)
-          : nominal.revenue;
-        row.marketingSpendHkd = anchor
-          ? Math.round(anchor.marketingSpendHkd * step)
-          : nominal.spend;
-        row.totalOutflowHkd = row.marketingSpendHkd;
-        row.isBaseline = true;
-      }
-    }
-
     // Net cashflow and month-on-month growth, once every row has its numbers.
     for (let index = 0; index < rows.length; index += 1) {
       const row = rows[index];
@@ -199,15 +181,17 @@ const BusinessGrowthTimeline = () => {
     }
 
     return rows;
-  }, [
-    windowMonths,
-    settlements,
-    orders,
-    campaigns,
-    salesCampaigns,
-  ]);
+  }, [windowMonths, settlements, orders, campaigns, salesCampaigns, adRows]);
 
-  const baselineCount = months.filter((month) => month.isBaseline).length;
+  const hasData = months.some(
+    (month) =>
+      month.revenueInHkd !== 0 ||
+      month.marketingSpendHkd !== 0 ||
+      month.totalOutflowHkd !== 0 ||
+      month.commerceOrdersCount !== 0 ||
+      month.kolCampaignsRunning !== 0 ||
+      month.salesCampaignsRunning !== 0,
+  );
 
   return (
     <SectionCard
@@ -233,138 +217,140 @@ const BusinessGrowthTimeline = () => {
         </div>
       }
     >
-      <div className="h-80">
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart
-            data={months}
-            margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
-          >
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-            <XAxis
-              dataKey="label"
-              axisLine={false}
-              tickLine={false}
-              tick={{ fill: "#64748b", fontSize: 12 }}
-              dy={6}
-            />
-            <YAxis
-              axisLine={false}
-              tickLine={false}
-              tick={{ fill: "#64748b", fontSize: 12 }}
-              tickFormatter={(v: number) => "$" + (v / 1000).toFixed(0) + "K"}
-            />
-            <Tooltip
-              formatter={(v: number) => "$" + v.toLocaleString()}
-              contentStyle={{
-                borderRadius: "8px",
-                border: "none",
-                boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
-              }}
-            />
-            <Legend iconType="circle" wrapperStyle={{ fontSize: "12px", paddingTop: "10px" }} />
-            {mode === "revenue_vs_marketing" ? (
-              <>
-                <Bar
-                  dataKey="revenueInHkd"
-                  name="Business Revenue"
-                  fill="#0066cc"
-                  radius={[6, 6, 0, 0]}
+      {!hasData ? (
+        <ReportEmptyState />
+      ) : (
+        <>
+          <div className="h-80">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart
+                data={months}
+                margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                <XAxis
+                  dataKey="label"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: "#64748b", fontSize: 12 }}
+                  dy={6}
                 />
-                <Line
-                  type="monotone"
-                  dataKey="marketingSpendHkd"
-                  name="Marketing Spend"
-                  stroke="#0f172a"
-                  strokeWidth={2}
-                  dot={{ r: 3, fill: "#0f172a" }}
-                />
-              </>
-            ) : (
-              <>
-                <Bar
-                  dataKey="netCashflowHkd"
-                  name="Net Cashflow"
-                  fill="#0066cc"
-                  radius={[6, 6, 0, 0]}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="totalOutflowHkd"
-                  name="Total Outflow"
-                  stroke="#0f172a"
-                  strokeWidth={2}
-                  dot={{ r: 3, fill: "#0f172a" }}
-                />
-              </>
-            )}
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
-
-      {baselineCount > 0 ? (
-        <p className="text-xs text-slate-500 mt-3">
-          {baselineCount} month{baselineCount === 1 ? "" : "s"} carry no ledger records and
-          are shown as a fixed baseline so the trendline still reads clearly.
-        </p>
-      ) : null}
-
-      <div className="overflow-x-auto mt-4">
-        <table className="w-full min-w-[820px] text-sm">
-          <thead>
-            <tr className="text-left text-xs font-medium text-slate-500 border-b border-slate-200/80">
-              <th className="px-4 py-3">Month</th>
-              <th className="px-4 py-3 text-right">Revenue In</th>
-              <th className="px-4 py-3 text-right">Marketing Spend</th>
-              <th className="px-4 py-3 text-right">Net Cashflow</th>
-              <th className="px-4 py-3 text-right">MoM Growth %</th>
-              <th className="px-4 py-3 text-center">Campaigns Running (KOL / Sales)</th>
-              <th className="px-4 py-3 text-right">Commerce Orders</th>
-            </tr>
-          </thead>
-          <tbody>
-            {months.map((month) => (
-              <tr key={month.month} className="border-b border-slate-50 last:border-0">
-                <td className="px-4 py-3 whitespace-nowrap">
-                  <span className="font-medium text-slate-800">{month.label}</span>
-                  {month.isBaseline ? (
-                    <span className="ml-2 px-2 py-0.5 text-[10px] font-medium rounded-full bg-slate-100 text-slate-500">
-                      Baseline
-                    </span>
-                  ) : null}
-                </td>
-                <td className="px-4 py-3 text-right text-slate-800 tabular-nums">
-                  {formatHkd(month.revenueInHkd)}
-                </td>
-                <td className="px-4 py-3 text-right text-slate-700 tabular-nums">
-                  {formatHkd(month.marketingSpendHkd)}
-                </td>
-                <td className="px-4 py-3 text-right font-medium text-slate-900 tabular-nums">
-                  {formatHkd(month.netCashflowHkd)}
-                </td>
-                <td
-                  className={
-                    "px-4 py-3 text-right tabular-nums " +
-                    (month.momGrowthPct > 0
-                      ? "text-emerald-600"
-                      : month.momGrowthPct < 0
-                        ? "text-rose-600"
-                        : "text-slate-400")
+                <YAxis
+                  width={72}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: "#64748b", fontSize: 12 }}
+                  tickFormatter={(v: number) =>
+                    Math.abs(v) >= 1000
+                      ? "HK$" + (v / 1000).toFixed(0) + "K"
+                      : formatHkd(v)
                   }
-                >
-                  {month.momGrowthPct > 0 ? "+" : ""}
-                  {month.momGrowthPct.toFixed(1)}%
-                </td>
-                <td className="px-4 py-3 text-center text-slate-700 tabular-nums">
-                  {month.kolCampaignsRunning} / {month.salesCampaignsRunning}
-                </td>
-                <td className="px-4 py-3 text-right text-slate-700 tabular-nums">
-                  {month.commerceOrdersCount}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                />
+                <Tooltip
+                  formatter={(v: number) => formatHkd(v)}
+                  contentStyle={{
+                    borderRadius: "8px",
+                    border: "none",
+                    boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
+                  }}
+                />
+                <Legend
+                  iconType="circle"
+                  wrapperStyle={{ fontSize: "12px", paddingTop: "10px" }}
+                />
+                {mode === "revenue_vs_marketing" ? (
+                  <>
+                    <Bar
+                      dataKey="revenueInHkd"
+                      name="Business Revenue"
+                      fill="#0066cc"
+                      radius={[6, 6, 0, 0]}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="marketingSpendHkd"
+                      name="Marketing Spend"
+                      stroke="#0f172a"
+                      strokeWidth={2}
+                      dot={{ r: 3, fill: "#0f172a" }}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Bar
+                      dataKey="netCashflowHkd"
+                      name="Net Cashflow"
+                      fill="#0066cc"
+                      radius={[6, 6, 0, 0]}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="totalOutflowHkd"
+                      name="Total Outflow"
+                      stroke="#0f172a"
+                      strokeWidth={2}
+                      dot={{ r: 3, fill: "#0f172a" }}
+                    />
+                  </>
+                )}
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="overflow-x-auto mt-4">
+            <table className="w-full min-w-[820px] text-sm">
+              <thead>
+                <tr className="text-left text-xs font-medium text-slate-500 border-b border-slate-200/80">
+                  <th className="px-4 py-3">Month</th>
+                  <th className="px-4 py-3 text-right">Revenue In</th>
+                  <th className="px-4 py-3 text-right">Marketing Spend</th>
+                  <th className="px-4 py-3 text-right">Net Cashflow</th>
+                  <th className="px-4 py-3 text-right">MoM Growth %</th>
+                  <th className="px-4 py-3 text-center">Campaigns Running (KOL / Sales)</th>
+                  <th className="px-4 py-3 text-right">Commerce Orders</th>
+                </tr>
+              </thead>
+              <tbody>
+                {months.map((month) => (
+                  <tr key={month.month} className="border-b border-slate-50 last:border-0">
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="font-medium text-slate-800">{month.label}</span>
+                    </td>
+                    <td className="px-4 py-3 text-right text-slate-800 tabular-nums">
+                      {formatHkd(month.revenueInHkd)}
+                    </td>
+                    <td className="px-4 py-3 text-right text-slate-700 tabular-nums">
+                      {formatHkd(month.marketingSpendHkd)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-medium text-slate-900 tabular-nums">
+                      {formatHkd(month.netCashflowHkd)}
+                    </td>
+                    <td
+                      className={
+                        "px-4 py-3 text-right tabular-nums " +
+                        (month.momGrowthPct > 0
+                          ? "text-emerald-600"
+                          : month.momGrowthPct < 0
+                            ? "text-rose-600"
+                            : "text-slate-400")
+                      }
+                    >
+                      {month.momGrowthPct > 0 ? "+" : ""}
+                      {month.momGrowthPct.toFixed(1)}%
+                    </td>
+                    <td className="px-4 py-3 text-center text-slate-700 tabular-nums">
+                      {month.kolCampaignsRunning} / {month.salesCampaignsRunning}
+                    </td>
+                    <td className="px-4 py-3 text-right text-slate-700 tabular-nums">
+                      {month.commerceOrdersCount}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </SectionCard>
   );
 };

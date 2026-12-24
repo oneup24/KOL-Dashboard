@@ -4,6 +4,7 @@ import { useCrmEntities } from "@/context/CrmEntitiesContext";
 import { useSettlements } from "@/context/SettlementsContext";
 import { EXPENSE_CATEGORY_LABELS, EXPENSE_CATEGORY_ORDER } from "@/utils/bookkeeping";
 import { todayIso } from "@/utils/cashflow";
+import { hasNegativeNumber } from "@/utils/inputValidation";
 import { expenseEntityId } from "@/utils/settlementRules";
 import type {
   CrmEntity,
@@ -91,7 +92,12 @@ const SettlementDialog = ({ onClose, settlement }: SettlementDialogProps) => {
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const value = Number(amount);
+    const rawAmount = amount.trim();
+    if (hasNegativeNumber(rawAmount) || Number(rawAmount) < 0) {
+      setError("Amount cannot be negative.");
+      return;
+    }
+    const value = Number(rawAmount);
     if (!Number.isFinite(value) || value <= 0) {
       setError("Enter an amount greater than zero.");
       return;
@@ -197,7 +203,7 @@ const SettlementDialog = ({ onClose, settlement }: SettlementDialogProps) => {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+        <form onSubmit={handleSubmit} noValidate className="flex-1 min-h-0 flex flex-col">
           <div className="flex-1 overflow-auto scrollbar-thin p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <SelectField
               id={`${uid}-category`}
@@ -296,7 +302,11 @@ const SettlementDialog = ({ onClose, settlement }: SettlementDialogProps) => {
           </div>
 
           <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-2 flex-shrink-0">
-            {error ? <p className="text-sm text-rose-600 mr-auto">{error}</p> : null}
+            {error ? (
+              <p role="alert" className="text-sm text-rose-600 mr-auto">
+                {error}
+              </p>
+            ) : null}
             <button
               type="button"
               onClick={onClose}

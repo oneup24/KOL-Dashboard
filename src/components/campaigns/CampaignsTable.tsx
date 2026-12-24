@@ -9,16 +9,22 @@ import EmptyState from "@/components/shared/EmptyState";
 import CampaignRowActions from "@/components/campaigns/CampaignRowActions";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { formatHkd, safeExternalUrl } from "@/utils/format";
+import type { CampaignMetrics } from "@/utils/campaignMetrics";
 import type { Campaign } from "@/types";
 
 interface CampaignsTableProps {
   campaigns: Campaign[];
-  applicationCounts: Record<number, number>;
+  metricsByCampaign: Record<number, CampaignMetrics>;
   onShare: (campaign: Campaign) => void;
   onEdit: (campaign: Campaign) => void;
 }
 
-const CampaignsTable = ({ campaigns, applicationCounts, onShare, onEdit }: CampaignsTableProps) => {
+const CampaignsTable = ({
+  campaigns,
+  metricsByCampaign,
+  onShare,
+  onEdit,
+}: CampaignsTableProps) => {
   if (campaigns.length === 0) {
     return (
       <SectionCard>
@@ -42,7 +48,7 @@ const CampaignsTable = ({ campaigns, applicationCounts, onShare, onEdit }: Campa
               <th className="px-6 py-3 text-left font-semibold">Status</th>
               <th className="px-6 py-3 text-left font-semibold">Platform</th>
               <th className="px-6 py-3 text-left font-semibold">KOLs</th>
-              <th className="px-6 py-3 text-left font-semibold">Budget / Actual</th>
+              <th className="px-6 py-3 text-left font-semibold">Budget vs Actual</th>
               <th className="px-6 py-3 text-left font-semibold w-48">Progress</th>
               <th className="px-6 py-3 text-left font-semibold">End Date</th>
               <th className="px-6 py-3 text-right font-semibold">Actions</th>
@@ -50,8 +56,24 @@ const CampaignsTable = ({ campaigns, applicationCounts, onShare, onEdit }: Campa
           </thead>
           <tbody className="divide-y divide-slate-100">
             {campaigns.map((c) => {
-              const apps = applicationCounts[c.id] ?? 0;
-              const actualSpend = c.actualSpendHkd ?? 0;
+              const m = metricsByCampaign[c.id] ?? {
+                kolCount: 0,
+                activeApplications: 0,
+                approvedCount: 0,
+                completedCount: 0,
+                progressPct: 0,
+                budgetHkd: 0,
+                linkedAdSpendHkd: 0,
+                linkedAdRevenueHkd: 0,
+                linkedPayoutHkd: 0,
+                manualSpendHkd: 0,
+                actualSpendHkd: 0,
+                revenueHkd: 0,
+                budgetUsedPct: 0,
+                linkedAdRowCount: 0,
+                linkedPayoutCount: 0,
+              };
+              const apps = m.kolCount;
               const filesUrl = safeExternalUrl(c.filesUrl);
               return (
                 <tr key={c.id} className="hover:bg-slate-50 transition-colors">
@@ -92,32 +114,30 @@ const CampaignsTable = ({ campaigns, applicationCounts, onShare, onEdit }: Campa
                     <PlatformBadge platform={c.platform} />
                   </td>
                   <td className="px-6 py-4 text-slate-700">
-                    <span className="inline-flex items-center gap-1">
-                      <Users size={14} className="text-slate-400" /> {c.kols}
+                    <span className="inline-flex items-center gap-1 font-medium tabular-nums">
+                      <Users size={14} className="text-slate-400" /> {m.kolCount}
+                    </span>
+                    <span className="block text-[11px] text-slate-400 mt-0.5 pl-5">
+                      {m.completedCount} completed
                     </span>
                   </td>
                   <td className="px-6 py-4 text-slate-700">
-                    {actualSpend > 0 ? (
-                      <div>
-                        <span className="inline-flex items-center gap-1 font-medium text-slate-900 tabular-nums">
-                          <DollarSign size={14} className="text-slate-400" />
-                          {formatHkd(actualSpend)}
-                        </span>
-                        <span className="block text-xs text-slate-400 mt-0.5 pl-5">
-                          Budget {c.budget || "—"}
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 tabular-nums">
-                        <DollarSign size={14} className="text-slate-400" /> {c.budget || "—"}
-                      </span>
-                    )}
+                    <span className="inline-flex items-center gap-1 font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                      <DollarSign size={14} className="text-slate-400" />
+                      {formatHkd(m.actualSpendHkd)}{" "}
+                      <span className="text-slate-400 font-normal">/ {formatHkd(m.budgetHkd)}</span>
+                    </span>
+                    <span className="block text-[11px] text-slate-400 mt-0.5 pl-5">
+                      {m.budgetHkd > 0
+                        ? m.budgetUsedPct + "% of budget used"
+                        : "No budget set"}
+                    </span>
                   </td>
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-2">
-                      <ProgressBar value={c.progress} className="flex-1" />
-                      <span className="text-xs font-medium text-slate-600 w-9 text-right">
-                        {c.progress}%
+                      <ProgressBar value={m.progressPct} className="flex-1" />
+                      <span className="text-xs font-medium text-slate-600 w-9 text-right tabular-nums">
+                        {m.progressPct}%
                       </span>
                     </div>
                   </td>

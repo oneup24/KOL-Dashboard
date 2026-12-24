@@ -44,7 +44,7 @@ const escapeHtml = (value: string): string =>
  * app immediately.
  */
 const renderPreviewPage = (c: PreviewCampaign, base: string, siteUrl: string): string => {
-  const title = `${c.productName} — FX Creations KOL Campaign`;
+  const title = `${c.productName} — LegionOne KOL Campaign`;
   const description = c.productDescription || c.campaignBrief;
   const path_ = `${base}c/${c.slug}/`;
   const absoluteUrl = siteUrl ? `${siteUrl.replace(/\/$/, "")}${path_}` : path_;
@@ -60,7 +60,7 @@ const renderPreviewPage = (c: PreviewCampaign, base: string, siteUrl: string): s
 <link rel="canonical" href="${escapeHtml(absoluteUrl)}" />
 
 <meta property="og:type" content="website" />
-<meta property="og:site_name" content="FX Creations" />
+<meta property="og:site_name" content="LegionOne" />
 <meta property="og:title" content="${escapeHtml(title)}" />
 <meta property="og:description" content="${escapeHtml(description)}" />
 <meta property="og:image" content="${escapeHtml(c.productImage)}" />
@@ -104,7 +104,7 @@ const renderPreviewPage = (c: PreviewCampaign, base: string, siteUrl: string): s
  * It deliberately contains no script and performs no navigation: a KOL who
  * follows a dead share link must never be bounced into the app, because the
  * app root is the marketer's dashboard and it holds every KOL's contact
- * details. The page renders the FX Creations brand, states plainly that the
+ * details. The page renders the LegionOne brand, states plainly that the
  * link is not available, and points at the public website — the only safe
  * destination for a stranger.
  *
@@ -116,7 +116,7 @@ const renderNotFound = (): string => `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Link unavailable — FX Creations</title>
+<title>Link unavailable — LegionOne</title>
 <meta name="description" content="This link is not available." />
 <meta name="robots" content="noindex, nofollow" />
 <style>
@@ -177,16 +177,16 @@ const renderNotFound = (): string => `<!doctype html>
 <body>
   <main class="card">
     <div class="brand">
-      <span class="mark" aria-hidden="true">FX</span>
-      <span class="wordmark">FX Creations</span>
+      <span class="mark" aria-hidden="true">L1</span>
+      <span class="wordmark">LegionOne</span>
     </div>
     <h1>This link isn&rsquo;t available</h1>
     <p>
       The link you opened has expired, was mistyped, or was never published. If a member of our
       team sent it to you, please ask them to send it again.
     </p>
-    <a class="cta" href="https://fxcreations.com" target="_blank" rel="noreferrer noopener">Visit fxcreations.com</a>
-    <p class="foot">&copy; FX Creations</p>
+    <p class="foot">Questions? Contact your campaign coordinator.</p>
+    <p class="foot">&copy; LegionOne</p>
   </main>
 </body>
 </html>

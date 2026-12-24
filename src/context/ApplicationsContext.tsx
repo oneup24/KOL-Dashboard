@@ -577,7 +577,7 @@ export const ApplicationsProvider = ({ children }: { children: ReactNode }) => {
   /**
    * Builds a unique promo code for a campaign + KOL pair and stores it (plus
    * the campaign-derived discount) on the matching application.
-   * Collisions get a 2-char suffix: FX-AGS-042-X7
+   * Collisions get a 2-char suffix: AGS-042-X7
    */
   const generatePromoCode = useCallback(
     (campaignId: number, kolId: number): string => {

@@ -50,6 +50,7 @@ const rejectionCopy: Record<string, string> = {
 
 const ApplicationForm = ({ campaign, onSubmitted }: ApplicationFormProps) => {
   const { addApplication } = useApplications();
+  const brandName = campaign.brandName?.trim() || "LegionOne";
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const uid = useId();
@@ -312,14 +313,9 @@ const ApplicationForm = ({ campaign, onSubmitted }: ApplicationFormProps) => {
                 product. You can collect it during opening hours ({selectedStore?.hours ?? "see store page"}).
               </span>
             </p>
-            <a
-              href="https://fxcreations.com/pages/store-location"
-              target="_blank"
-              rel="noreferrer noopener"
-              className="mt-1 inline-block text-xs text-slate-500 underline"
-            >
-              View all store locations ↗
-            </a>
+            <p className="mt-1 text-xs text-slate-400">
+              Ask your pickup store for current opening hours.
+            </p>
           </div>
 
           {campaign.customQuestions.length > 0 ? (
@@ -396,7 +392,7 @@ const ApplicationForm = ({ campaign, onSubmitted }: ApplicationFormProps) => {
           </button>
 
           <p className="text-xs text-slate-400">
-            By submitting, you agree to be contacted by the FX Creations marketing team about this
+            By submitting, you agree to be contacted by the {brandName} marketing team about this
             campaign.
           </p>
         </form>

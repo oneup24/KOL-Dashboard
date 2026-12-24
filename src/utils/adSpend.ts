@@ -36,20 +36,28 @@ export const adRowTotals = (
 };
 
 /**
+ * The rows that actually carry money: every row that is not a parent of
+ * another row. A parent with children is a container and contributes nothing
+ * itself, so its own stored figures can never be double-counted.
+ */
+export const leafAdRows = (rows: MarketingAdRow[]): MarketingAdRow[] => {
+  const parentIds = new Set<string>();
+  for (const row of rows) {
+    if (row.parentId) parentIds.add(row.parentId);
+  }
+  return rows.filter((row) => !parentIds.has(row.id));
+};
+
+/**
  * Totals across every row, counting leaf rows once.
  *
  * Equivalent to rolling each top-level row up and summing the results, but
  * kept flat so an out-of-order row list still produces the same number.
  */
 export const adSpendTotals = (rows: MarketingAdRow[]): AdSpendTotals => {
-  const parentIds = new Set<string>();
-  for (const row of rows) {
-    if (row.parentId) parentIds.add(row.parentId);
-  }
   let spendHkd = 0;
   let revenueHkd = 0;
-  for (const row of rows) {
-    if (parentIds.has(row.id)) continue;
+  for (const row of leafAdRows(rows)) {
     spendHkd += row.spendHkd;
     revenueHkd += row.revenueHkd;
   }
@@ -70,6 +78,14 @@ export const topLevelAdRows = (rows: MarketingAdRow[]): MarketingAdRow[] =>
 export const formatRoas = (revenueHkd: number, spendHkd: number): string =>
   spendHkd > 0 ? (revenueHkd / spendHkd).toFixed(2) + "×" : "—";
 
-/** "120%" for income / cost, or "—" when nothing was spent. */
-export const formatRoiPct = (incomeHkd: number, costHkd: number): string =>
-  costHkd > 0 ? Math.round((incomeHkd / costHkd) * 100) + "%" : "—";
+/**
+ * Net ROI: ((Revenue − Spend) ÷ Spend) × 100, with an explicit sign.
+ *
+ * A 5× ROAS is a +400% Net ROI — never 500%. Returns "—" when nothing was
+ * spent, because a return on zero spend is undefined.
+ */
+export const formatRoiPct = (revenueHkd: number, spendHkd: number): string => {
+  if (!(spendHkd > 0)) return "—";
+  const pct = Math.round(((revenueHkd - spendHkd) / spendHkd) * 100);
+  return (pct > 0 ? "+" : "") + pct + "%";
+};

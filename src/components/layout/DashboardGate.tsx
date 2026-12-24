@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { dashboardCode } from "@/components/layout/dashboardAccess";
 import { useAuth } from "@/context/AuthContext";
-import { isSupabaseConfigured } from "@/lib/supabase";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 
 const STORAGE_KEY = "fx.kol.dashboardUnlocked";
 
@@ -238,6 +238,7 @@ const AuthGate = () => {
   // A sign-up message is a notice, not a failure — the account may simply
   // be waiting for its confirmation link.
   const [notice, setNotice] = useState<string | null>(null);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("");
   const [brandDraft, setBrandDraft] = useState("");
@@ -248,12 +249,18 @@ const AuthGate = () => {
       event.preventDefault();
       setError(null);
       setNotice(null);
+      setResetNotice(null);
+      const cleanEmail = email.trim();
+      if (!cleanEmail || !password.trim()) {
+        setError("Please enter your email and password.");
+        return;
+      }
       setSubmitting(true);
       try {
         const message =
           mode === "signup"
-            ? await signUpWithPassword(email, password)
-            : await signInWithPassword(email, password);
+            ? await signUpWithPassword(cleanEmail, password)
+            : await signInWithPassword(cleanEmail, password);
         // The message is what Supabase says is wrong; the password itself
         // is never stored and never logged.
         if (message) {
@@ -266,6 +273,31 @@ const AuthGate = () => {
     },
     [email, password, signInWithPassword, signUpWithPassword, mode],
   );
+
+  const handleForgotPassword = useCallback(async () => {
+    setError(null);
+    setNotice(null);
+    setResetNotice(null);
+    const target = email.trim();
+    if (!target) {
+      setError("Please enter your email address first.");
+      return;
+    }
+    if (!supabase) {
+      setError("Password reset is not available in this build.");
+      return;
+    }
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(target);
+      if (resetError) {
+        setError(resetError.message);
+        return;
+      }
+      setResetNotice("If an account exists for that email, a reset link has been sent.");
+    } catch {
+      setError("Could not send the reset email right now. Please try again.");
+    }
+  }, [email]);
 
   /**
    * Step 0, second half: a brand-new account has no workspace, and the
@@ -305,7 +337,7 @@ const AuthGate = () => {
             : "This area is for the marketing team. Sign in to open your workspace."}
         </p>
 
-        <form onSubmit={submit} className="mt-6 space-y-3">
+        <form onSubmit={submit} noValidate className="mt-6 space-y-3">
           <label htmlFor="dashboard-signin-email" className="sr-only">
             Email
           </label>
@@ -319,6 +351,7 @@ const AuthGate = () => {
             onChange={(event) => {
               setEmail(event.target.value);
               if (error) setError(null);
+              if (resetNotice) setResetNotice(null);
             }}
             className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
           />
@@ -365,6 +398,28 @@ const AuthGate = () => {
             </p>
           ) : null}
 
+          {resetNotice ? (
+            <p
+              role="status"
+              className="flex items-start gap-1.5 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 leading-relaxed"
+            >
+              <KeyRound size={13} className="mt-0.5 flex-shrink-0" />
+              {resetNotice}
+            </p>
+          ) : null}
+
+          {mode === "signin" ? (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => void handleForgotPassword()}
+                className="text-xs font-medium text-slate-500 hover:text-slate-800"
+              >
+                Forgot password?
+              </button>
+            </div>
+          ) : null}
+
           <button
             type="submit"
             disabled={submitting}
@@ -391,6 +446,7 @@ const AuthGate = () => {
             setMode(mode === "signup" ? "signin" : "signup");
             setError(null);
             setNotice(null);
+            setResetNotice(null);
           }}
           className="mt-4 w-full text-center text-xs font-medium text-slate-500 hover:text-slate-800"
         >

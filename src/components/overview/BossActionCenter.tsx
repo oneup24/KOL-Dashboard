@@ -40,12 +40,14 @@ import SectionCard from "@/components/shared/SectionCard";
 import StatCard from "@/components/shared/StatCard";
 import StatusBadge from "@/components/shared/StatusBadge";
 import { useAdSpend } from "@/context/AdSpendContext";
+import { useApplications } from "@/context/ApplicationsContext";
 import { useCampaigns } from "@/context/CampaignsContext";
 import { useCommerce } from "@/context/CommerceContext";
 import { useCrmEntities } from "@/context/CrmEntitiesContext";
 import { useSalesCampaigns } from "@/context/SalesCampaignsContext";
 import { useSettlements } from "@/context/SettlementsContext";
-import { adSpendTotals, formatRoas } from "@/utils/adSpend";
+import { formatRoas, formatRoiPct } from "@/utils/adSpend";
+import { campaignMetrics, workspaceMarketingTotals } from "@/utils/campaignMetrics";
 import { isLowStock, totalStock } from "@/utils/commerceRules";
 import { daysOverdue, isChasePaused, todayIso } from "@/utils/cashflow";
 import { formatHkd } from "@/utils/format";
@@ -111,6 +113,7 @@ const BossActionCenter = () => {
   const { products } = useCommerce();
   const { getEntityById } = useCrmEntities();
   const { campaigns } = useCampaigns();
+  const { applications } = useApplications();
   const { salesCampaigns } = useSalesCampaigns();
   const { adRows } = useAdSpend();
   const [drawerTarget, setDrawerTarget] = useState<BossCampaignTarget | null>(null);
@@ -170,19 +173,19 @@ const BossActionCenter = () => {
 
   const lowStock = useMemo(() => products.filter(isLowStock), [products]);
 
-  /** Marketing & PR cost and income: campaign actuals plus the ad tracker. */
+  /**
+   * Marketing & PR cost and income: leaf ad rows, non-draft KOL payouts and
+   * any manual campaign actuals, plus attributed campaign and ad revenue.
+   */
   const marketingTotals = useMemo(() => {
-    let campaignSpend = 0;
-    let campaignRevenue = 0;
-    for (const campaign of campaigns) {
-      campaignSpend += campaign.actualSpendHkd ?? 0;
-      campaignRevenue += campaign.revenueHkd ?? 0;
-    }
-    const ad = adSpendTotals(adRows);
-    const cost = campaignSpend + ad.spendHkd;
-    const income = campaignRevenue + ad.revenueHkd;
-    return { cost, income, roas: formatRoas(income, cost) };
-  }, [campaigns, adRows]);
+    const totals = workspaceMarketingTotals(campaigns, adRows, settlements);
+    return {
+      cost: totals.spendHkd,
+      income: totals.revenueHkd,
+      roas: formatRoas(totals.revenueHkd, totals.spendHkd),
+      netRoi: formatRoiPct(totals.revenueHkd, totals.spendHkd),
+    };
+  }, [campaigns, adRows, settlements]);
 
   /** Sales pipeline: Confirmed is money won, Quoted is still expected. */
   const salesTotals = useMemo(() => {
@@ -295,11 +298,20 @@ const BossActionCenter = () => {
     [chartMonths],
   );
 
-  /** Active and planned campaigns across Marketing & PR and Sales. */
+  /**
+   * Active, planned and draft campaigns that already have at least one
+   * application, across Marketing & PR and Sales. A new draft campaign with
+   * applications is real work in progress, so it must not be hidden.
+   */
   const currentCampaigns = useMemo<PortfolioRow[]>(() => {
     const rows: PortfolioRow[] = [];
     for (const campaign of campaigns) {
-      if (campaign.status !== "Active" && campaign.status !== "Planning") continue;
+      const campaignApps = applications.filter((a) => a.campaignId === campaign.id);
+      const isLiveStatus = campaign.status === "Active" || campaign.status === "Planning";
+      const isDraftWithApplications =
+        campaign.status === "Draft" && campaignApps.length >= 1;
+      if (!isLiveStatus && !isDraftWithApplications) continue;
+      const metrics = campaignMetrics(campaign, applications, settlements, adRows);
       rows.push({
         key: "marketing-" + campaign.id,
         department: "Marketing",
@@ -307,8 +319,8 @@ const BossActionCenter = () => {
         subtitle: (campaign.manager || "Unassigned") + " · " + (campaign.region || "—"),
         type: campaignTypeOf(campaign),
         status: campaign.status,
-        cost: campaign.actualSpendHkd ?? 0,
-        income: campaign.revenueHkd ?? 0,
+        cost: metrics.actualSpendHkd,
+        income: metrics.revenueHkd,
         target: { department: "Marketing", campaign },
       });
     }
@@ -334,7 +346,7 @@ const BossActionCenter = () => {
       });
     }
     return rows;
-  }, [campaigns, salesCampaigns]);
+  }, [campaigns, applications, settlements, adRows, salesCampaigns]);
 
   /** The record behind the open preview, question or dispute. */
   const previewRecord = useMemo(
@@ -456,7 +468,7 @@ const BossActionCenter = () => {
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart
                   data={chartMonths}
-                  margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
+                  margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
                 >
                   <defs>
                     <linearGradient id="bossRevenueFill" x1="0" y1="0" x2="0" y2="1">
@@ -477,13 +489,14 @@ const BossActionCenter = () => {
                     dy={6}
                   />
                   <YAxis
+                    width={72}
                     axisLine={false}
                     tickLine={false}
                     tick={{ fill: "#64748b", fontSize: 12 }}
-                    tickFormatter={(v: number) => "$" + (v / 1000).toFixed(0) + "K"}
+                    tickFormatter={(v: number) => "HK$" + (v / 1000).toFixed(0) + "K"}
                   />
                   <Tooltip
-                    formatter={(v: number) => "$" + v.toLocaleString()}
+                    formatter={(v: number) => formatHkd(v)}
                     contentStyle={{
                       borderRadius: "8px",
                       border: "none",
@@ -529,9 +542,14 @@ const BossActionCenter = () => {
                 <p className="text-sm font-semibold text-slate-900">Marketing &amp; PR</p>
                 <p className="text-[11px] text-slate-400 mt-0.5">Campaigns + Ad Spend</p>
               </div>
-              <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full border bg-[#0066cc]/10 text-[#0066cc] border-[#0066cc]/20 whitespace-nowrap tabular-nums">
-                ROAS {marketingTotals.roas}
-              </span>
+              <div className="flex flex-col items-end gap-1">
+                <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full border bg-[#0066cc]/10 text-[#0066cc] border-[#0066cc]/20 whitespace-nowrap tabular-nums">
+                  ROAS {marketingTotals.roas}
+                </span>
+                <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full border border-slate-200 bg-slate-50 text-slate-600 whitespace-nowrap tabular-nums">
+                  Net ROI {marketingTotals.netRoi}
+                </span>
+              </div>
             </div>
             <dl className="mt-3 grid grid-cols-2 gap-3">
               <div>
@@ -653,7 +671,7 @@ const BossActionCenter = () => {
 
       <SectionCard
         title="Current Campaigns"
-        description="Active and planned campaigns across Marketing & PR and Sales, with cost and income."
+        description="Active, planned and draft campaigns with applications across Marketing & PR and Sales, with real cost and income."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -673,7 +691,9 @@ const BossActionCenter = () => {
         }
       >
         {currentCampaigns.length === 0 ? (
-          <p className="text-sm text-slate-500">No active or planned campaigns right now.</p>
+          <p className="text-sm text-slate-500">
+            No active, planned or draft campaigns with applications right now.
+          </p>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-slate-200/80">
             <table className="w-full min-w-[760px] text-sm">

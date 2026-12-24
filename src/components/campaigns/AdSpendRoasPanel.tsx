@@ -17,6 +17,7 @@ import SectionCard from "@/components/shared/SectionCard";
 import StatCard from "@/components/shared/StatCard";
 import { useAdSpend } from "@/context/AdSpendContext";
 import { useCampaigns } from "@/context/CampaignsContext";
+import { useSettlements } from "@/context/SettlementsContext";
 import {
   adRowTotals,
   adSpendTotals,
@@ -24,6 +25,7 @@ import {
   formatRoiPct,
   topLevelAdRows,
 } from "@/utils/adSpend";
+import { workspaceMarketingTotals } from "@/utils/campaignMetrics";
 import { formatHkd } from "@/utils/format";
 import type { KpiStat, MarketingAdRow } from "@/types";
 
@@ -113,6 +115,7 @@ const AdRowForm = ({
   return (
     <form
       onSubmit={handleSubmit}
+      noValidate
       className="rounded-xl border border-[#0066cc]/20 bg-[#0066cc]/5 p-4 space-y-3"
     >
       <div>
@@ -239,6 +242,7 @@ type AddTarget = { kind: "top" } | { kind: "child"; parentId: string } | null;
 const AdSpendRoasPanel = () => {
   const { adRows, addAdRow, updateAdRow, deleteAdRow } = useAdSpend();
   const { campaigns } = useCampaigns();
+  const { settlements } = useSettlements();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [addTarget, setAddTarget] = useState<AddTarget>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -265,18 +269,12 @@ const AdSpendRoasPanel = () => {
 
   const totals = useMemo(() => adSpendTotals(adRows), [adRows]);
 
-  const campaignTotals = useMemo(() => {
-    let spend = 0;
-    let revenue = 0;
-    for (const campaign of campaigns) {
-      spend += campaign.actualSpendHkd ?? 0;
-      revenue += campaign.revenueHkd ?? 0;
-    }
-    return { spend, revenue };
-  }, [campaigns]);
-
-  const blendedSpend = totals.spendHkd + campaignTotals.spend;
-  const blendedRevenue = totals.revenueHkd + campaignTotals.revenue;
+  const blended = useMemo(
+    () => workspaceMarketingTotals(campaigns, adRows, settlements),
+    [campaigns, adRows, settlements],
+  );
+  const blendedSpend = blended.spendHkd;
+  const blendedRevenue = blended.revenueHkd;
 
   const stats: KpiStat[] = useMemo(() => {
     const adRoas = formatRoas(totals.revenueHkd, totals.spendHkd);
@@ -311,9 +309,12 @@ const AdSpendRoasPanel = () => {
         bg: "bg-violet-100",
       },
       {
-        title: "Blended Marketing ROI",
+        title: "Blended Net ROI",
         value: blendedRoi,
-        change: blendedSpend > 0 ? formatHkd(blendedSpend) + " blended spend" : "No spend yet",
+        change:
+          blendedSpend > 0
+            ? "(Revenue − Spend) ÷ Spend · " + formatHkd(blendedSpend) + " spend"
+            : "No spend yet",
         isPositive: blendedSpend > 0 && blendedRevenue >= blendedSpend,
         icon: BarChart3,
         color: "text-[#0066cc]",

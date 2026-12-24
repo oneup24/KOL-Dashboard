@@ -7,14 +7,14 @@ import type { Campaign, Kol } from "@/types";
  *   {campaign} -> the campaign code, e.g. "AGS"
  *   {kol}      -> the zero-padded KOL id, e.g. "042"
  *
- * A template containing {kol} produces a unique code per KOL (FX-AGS-042),
+ * A template containing {kol} produces a unique code per KOL (AGS-042),
  * which is what you want for attribution. A template without it produces one
- * shared code for the whole campaign (FXSUMMER20). An empty template means
+ * shared code for the whole campaign (SUMMER20). An empty template means
  * the campaign has no promo code at all.
  */
-export const DEFAULT_PROMO_CODE_TEMPLATE = "FX-{campaign}-{kol}";
+export const DEFAULT_PROMO_CODE_TEMPLATE = "{campaign}-{kol}";
 
-/** Alphabet used for the collision-breaking suffix (e.g. FX-AGS-042-X7). */
+/** Alphabet used for the collision-breaking suffix (e.g. AGS-042-X7). */
 export const PROMO_CODE_SUFFIX_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 const KOL_ID_PAD = 3;

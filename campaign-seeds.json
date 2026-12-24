@@ -11,14 +11,14 @@
     "platform": "Instagram",
     "manager": "Alice Wong",
     "region": "HK",
-    "productName": "FX Creations AGS Pro Backpack — Sand",
-    "productUrl": "https://fxcreations.com/products/ags-pro-backpack-sand",
+    "productName": "AGS Pro Backpack — Sand",
+    "productUrl": "https://yourbrand.com/products/ags-pro-backpack-sand",
     "productImage": "https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=1200&q=80",
     "productDescription": "Our new AGS Pro Backpack in sand colourway — anti-gravity suspension, 28L, lifetime warranty.",
     "campaignBrief": "Show off how the AGS Pro fits into your everyday Hong Kong summer — cafe-hopping in Sheung Wan, weekend hikes, or a Stanley market run.",
     "requirements": [
       "1 Reel (60–90s) + 3 Stories",
-      "Tag @fxcreations + use #AGSSummer",
+      "Tag @yourbrand + use #AGSSummer",
       "Mention AGS Pro suspension feature"
     ],
     "deliverables": [
@@ -68,7 +68,7 @@
       {
         "id": "ags-sand",
         "label": "AGS Pro — Sand",
-        "sku": "FX-AGS-SND-28",
+        "sku": "BRAND-AGS-SND-28",
         "stockByStore": {
           "cwb": 6,
           "mk": 4,
@@ -82,7 +82,7 @@
       "#AGSSummer"
     ],
     "mandatoryMentions": [
-      "@fxcreations"
+      "@yourbrand"
     ],
     "disclosureText": "#廣告 Advertisement",
     "feeModel": "gift",
@@ -110,7 +110,7 @@
       }
     ],
     "updatedAt": "2026-10-24T00:00:00Z",
-    "promoCodeTemplate": "FX-{campaign}-{kol}",
+    "promoCodeTemplate": "{campaign}-{kol}",
     "promoCodeValue": "15% off for your audience",
     "feeDisplayEnabled": false,
     "feeDisplayText": ""
@@ -127,8 +127,8 @@
     "platform": "YouTube",
     "manager": "Jason Lee",
     "region": "TW",
-    "productName": "FX Creations AGS Pro Backpack — Black",
-    "productUrl": "https://fxcreations.com/products/ags-pro-backpack-black",
+    "productName": "AGS Pro Backpack — Black",
+    "productUrl": "https://yourbrand.com/products/ags-pro-backpack-black",
     "productImage": "https://images.unsplash.com/photo-1581605405669-fcdf81165afa?auto=format&fit=crop&w=1200&q=80",
     "productDescription": "In-depth review of the AGS Pro Backpack — designed for daily commute and travel, with patented anti-gravity suspension.",
     "campaignBrief": "Honest, in-depth review covering: build quality, comfort over a full work day, and how it handles a 3-day trip.",
@@ -179,7 +179,7 @@
       {
         "id": "ags-black",
         "label": "AGS Pro — Black",
-        "sku": "FX-AGS-BLK-28",
+        "sku": "BRAND-AGS-BLK-28",
         "stockByStore": {
           "cwb": 4,
           "mk": 3,
@@ -193,7 +193,7 @@
       "#AGSPro"
     ],
     "mandatoryMentions": [
-      "@fxcreations"
+      "@yourbrand"
     ],
     "disclosureText": "#廣告 Advertisement",
     "feeModel": "flat",
@@ -216,7 +216,7 @@
       }
     ],
     "updatedAt": "2026-10-24T00:00:00Z",
-    "promoCodeTemplate": "FX-{campaign}-{kol}",
+    "promoCodeTemplate": "{campaign}-{kol}",
     "promoCodeValue": "HK$100 off for your audience",
     "feeDisplayEnabled": true,
     "feeDisplayText": "HK$800 flat fee, paid on the day your video goes live."
@@ -233,8 +233,8 @@
     "platform": "TikTok",
     "manager": "Mei Chan",
     "region": "HK",
-    "productName": "FX Creations Campus Backpack",
-    "productUrl": "https://fxcreations.com/products/campus-backpack",
+    "productName": "Campus Backpack",
+    "productUrl": "https://yourbrand.com/products/campus-backpack",
     "productImage": "https://images.unsplash.com/photo-1571068316344-75bc76f77890?auto=format&fit=crop&w=1200&q=80",
     "productDescription": "Lightweight campus backpack with laptop sleeve and organiser pockets.",
     "campaignBrief": "Show your BTS morning routine — commute, library, lunch.",
@@ -285,7 +285,7 @@
       {
         "id": "campus-navy",
         "label": "Campus Backpack — Navy",
-        "sku": "FX-CMP-NVY-22",
+        "sku": "BRAND-CMP-NVY-22",
         "stockByStore": {
           "cwb": 8,
           "mk": 6,
@@ -299,7 +299,7 @@
       "#FXBackToSchool"
     ],
     "mandatoryMentions": [
-      "@fxcreations"
+      "@yourbrand"
     ],
     "disclosureText": "#廣告 Advertisement",
     "feeModel": "gift",
@@ -341,8 +341,8 @@
     "platform": "Xiaohongshu",
     "manager": "Alice Wong",
     "region": "CN",
-    "productName": "FX Creations Holiday Gift Edit",
-    "productUrl": "https://fxcreations.com/holiday-gifts",
+    "productName": "Holiday Gift Edit",
+    "productUrl": "https://yourbrand.com/holiday-gifts",
     "productImage": "https://images.unsplash.com/photo-1547949003-9792a18a2601?auto=format&fit=crop&w=1200&q=80",
     "productDescription": "Curated holiday gift set — limited edition colourways and gift packaging.",
     "campaignBrief": "Unbox the holiday set and share your top 3 picks under $100.",
@@ -392,7 +392,7 @@
       {
         "id": "gift-edit",
         "label": "Holiday Gift Edit",
-        "sku": "FX-GIFT-2026",
+        "sku": "BRAND-GIFT-2026",
         "stockByStore": {
           "cwb": 10,
           "mk": 8,
@@ -406,7 +406,7 @@
       "#FXHolidayGifts"
     ],
     "mandatoryMentions": [
-      "@fxcreations"
+      "@yourbrand"
     ],
     "disclosureText": "#廣告 Advertisement",
     "feeModel": "gift",
@@ -428,7 +428,7 @@
       }
     ],
     "updatedAt": "2026-10-24T00:00:00Z",
-    "promoCodeTemplate": "FX-{campaign}-{kol}",
+    "promoCodeTemplate": "{campaign}-{kol}",
     "promoCodeValue": "10% off for your audience",
     "feeDisplayEnabled": false,
     "feeDisplayText": ""
@@ -445,14 +445,14 @@
     "platform": "Instagram",
     "manager": "Jason Lee",
     "region": "HK",
-    "productName": "FX Creations AGS Series",
-    "productUrl": "https://fxcreations.com/collections/ags",
+    "productName": "AGS Series",
+    "productUrl": "https://yourbrand.com/collections/ags",
     "productImage": "https://images.unsplash.com/photo-1591561954555-607968c989ab?auto=format&fit=crop&w=1200&q=80",
     "productDescription": "Hero the AGS series across your week — work, weekend, travel.",
     "campaignBrief": "Show the AGS series in 3 different real-life scenarios.",
     "requirements": [
       "3 Reels across 2 weeks",
-      "Tag @fxcreations",
+      "Tag @yourbrand",
       "Use #AGSLife"
     ],
     "deliverables": [
@@ -497,7 +497,7 @@
       {
         "id": "ags-series",
         "label": "AGS Series (assorted colours)",
-        "sku": "FX-AGS-SERIES",
+        "sku": "BRAND-AGS-SERIES",
         "stockByStore": {
           "cwb": 5,
           "mk": 5,
@@ -511,7 +511,7 @@
       "#AGSLife"
     ],
     "mandatoryMentions": [
-      "@fxcreations"
+      "@yourbrand"
     ],
     "disclosureText": "#廣告 Advertisement",
     "feeModel": "commission",
@@ -540,7 +540,7 @@
       }
     ],
     "updatedAt": "2026-10-24T00:00:00Z",
-    "promoCodeTemplate": "FX-{campaign}-{kol}",
+    "promoCodeTemplate": "{campaign}-{kol}",
     "promoCodeValue": "10% commission on every sale",
     "feeDisplayEnabled": true,
     "feeDisplayText": "10% commission on every sale made with your code, paid monthly."
@@ -557,8 +557,8 @@
     "platform": "TikTok",
     "manager": "Mei Chan",
     "region": "TW",
-    "productName": "FX Creations Travel Pack",
-    "productUrl": "https://fxcreations.com/collections/travel",
+    "productName": "Travel Pack",
+    "productUrl": "https://yourbrand.com/collections/travel",
     "productImage": "https://images.unsplash.com/photo-1501554728187-ce583db33af7?auto=format&fit=crop&w=1200&q=80",
     "productDescription": "Compact travel essentials — packing cubes, sling, passport holder.",
     "campaignBrief": "Pack a carry-on in 60 seconds using the FX Travel Pack.",
@@ -606,7 +606,7 @@
       {
         "id": "travel-pack",
         "label": "Travel Pack (cube set)",
-        "sku": "FX-TRV-CUBE",
+        "sku": "BRAND-TRV-CUBE",
         "stockByStore": {
           "cwb": 4,
           "mk": 3,
@@ -620,7 +620,7 @@
       "#FXTravelPack"
     ],
     "mandatoryMentions": [
-      "@fxcreations"
+      "@yourbrand"
     ],
     "disclosureText": "#廣告 Advertisement",
     "feeModel": "gift",
@@ -641,7 +641,7 @@
       }
     ],
     "updatedAt": "2026-10-24T00:00:00Z",
-    "promoCodeTemplate": "FX-{campaign}-{kol}",
+    "promoCodeTemplate": "{campaign}-{kol}",
     "promoCodeValue": "HK$50 off for your audience",
     "feeDisplayEnabled": false,
     "feeDisplayText": ""

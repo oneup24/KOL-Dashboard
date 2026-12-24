@@ -273,7 +273,7 @@ export const CampaignsProvider = ({ children }: { children: ReactNode }) => {
         variants: input.variants ?? [],
         // Content requirements
         mandatoryTags: input.mandatoryTags ?? [],
-        mandatoryMentions: input.mandatoryMentions ?? ["@fxcreations"],
+        mandatoryMentions: input.mandatoryMentions ?? [],
         disclosureText: input.disclosureText ?? DEFAULT_DISCLOSURE,
         // Money
         feeModel: input.feeModel ?? "gift",

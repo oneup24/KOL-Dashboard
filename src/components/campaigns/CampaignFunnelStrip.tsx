@@ -1,5 +1,6 @@
 import ProgressBar from "@/components/shared/ProgressBar";
 import { PIPELINE_STAGES, STAGE_LABELS } from "@/components/shared/workflow";
+import { campaignProgressPct } from "@/utils/campaignMetrics";
 import type { Application, Campaign } from "@/types";
 
 interface CampaignFunnelStripProps {
@@ -18,7 +19,7 @@ const CampaignFunnelStrip = ({ campaign, applications }: CampaignFunnelStripProp
     count: applications.filter((a) => a.status === stage).length,
   }));
   const active = applications.filter((a) => a.status !== "Rejected").length;
-  const progress = Math.min(100, Math.round((active / target) * 100));
+  const progress = campaignProgressPct(campaign, applications);
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-5">

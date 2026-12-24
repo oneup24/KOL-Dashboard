@@ -341,7 +341,7 @@ const kolFromRows = (profile: KolProfileRow, entity: CrmEntityRow | undefined): 
   niches: profile.niches ?? [],
   region: profile.region ?? "HK",
   tier: (profile.tier ?? "Micro") as KolTier,
-  rateCard: profile.rate_card ?? "$0",
+  rateCard: profile.rate_card ?? "HK$0",
   source: (profile.source ?? "other") as KolSource,
   status: kolStatusFromDb(entity?.status ?? "active"),
   rating: profile.rating ?? 0,

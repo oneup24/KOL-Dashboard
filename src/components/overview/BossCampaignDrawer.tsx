@@ -1,10 +1,14 @@
-import { useEffect, useId } from "react";
+import { useEffect, useId, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, ExternalLink, X } from "lucide-react";
 import CampaignTypeBadge, { campaignTypeOf } from "@/components/shared/CampaignTypeBadge";
 import DepartmentBadge from "@/components/shared/DepartmentBadge";
 import StatusBadge from "@/components/shared/StatusBadge";
+import { useAdSpend } from "@/context/AdSpendContext";
+import { useApplications } from "@/context/ApplicationsContext";
+import { useSettlements } from "@/context/SettlementsContext";
 import { formatRoas, formatRoiPct } from "@/utils/adSpend";
+import { campaignMetrics } from "@/utils/campaignMetrics";
 import { formatDay, formatHkd, safeExternalUrl } from "@/utils/format";
 import type { Campaign, SalesCampaign } from "@/types";
 
@@ -18,10 +22,17 @@ interface BossCampaignDrawerProps {
   onClose: () => void;
 }
 
-/** Cost vs income, ROAS/ROI and the folder link for a Marketing & PR campaign. */
+/** Cost vs income, ROAS/Net ROI and the folder link for a Marketing & PR campaign. */
 const MarketingBody = ({ campaign }: { campaign: Campaign }) => {
-  const cost = campaign.actualSpendHkd ?? 0;
-  const income = campaign.revenueHkd ?? 0;
+  const { applications } = useApplications();
+  const { settlements } = useSettlements();
+  const { adRows } = useAdSpend();
+  const metrics = useMemo(
+    () => campaignMetrics(campaign, applications, settlements, adRows),
+    [campaign, applications, settlements, adRows],
+  );
+  const cost = metrics.actualSpendHkd;
+  const income = metrics.revenueHkd;
   const hasCost = cost > 0;
   const filesUrl = safeExternalUrl(campaign.filesUrl);
   const platforms =
@@ -37,7 +48,9 @@ const MarketingBody = ({ campaign }: { campaign: Campaign }) => {
           <p className="text-xl font-bold text-slate-900 tabular-nums mt-0.5">
             {formatHkd(cost)}
           </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">Budget {campaign.budget || "—"}</p>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            Budget {metrics.budgetHkd > 0 ? formatHkd(metrics.budgetHkd) : "not set"}
+          </p>
         </div>
         <div className="rounded-xl border border-[#0066cc]/20 bg-[#0066cc]/5 px-4 py-3">
           <p className="text-[11px] uppercase tracking-wider text-[#0066cc] font-semibold">
@@ -62,7 +75,7 @@ const MarketingBody = ({ campaign }: { campaign: Campaign }) => {
           </div>
           <div className="rounded-lg border border-slate-100 bg-white px-3 py-2">
             <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
-              ROI
+              Net ROI
             </p>
             <p className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
               {formatRoiPct(income, cost)}
@@ -71,7 +84,7 @@ const MarketingBody = ({ campaign }: { campaign: Campaign }) => {
         </div>
       ) : (
         <p className="text-xs text-slate-500">
-          Add Actual Spend and Attributed Revenue to this campaign to see its ROAS and ROI.
+          Add ad spend, KOL payouts or attributed revenue to this campaign to see its ROAS and Net ROI.
         </p>
       )}
 
@@ -105,7 +118,7 @@ const MarketingBody = ({ campaign }: { campaign: Campaign }) => {
             KOLs
           </dt>
           <dd className="text-sm text-slate-800 font-medium mt-0.5 tabular-nums">
-            {campaign.kols}
+            {metrics.kolCount}
             <span className="text-slate-400 font-normal"> / target {campaign.targetKolCount}</span>
           </dd>
         </div>

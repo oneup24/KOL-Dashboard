@@ -1,9 +1,11 @@
 import { useMemo } from "react";
 import { CheckCircle } from "lucide-react";
 import { Link } from "react-router-dom";
+import InitialsAvatar from "@/components/shared/InitialsAvatar";
 import SectionCard from "@/components/shared/SectionCard";
 import { useKol } from "@/context/KolContext";
 import { formatFollowers } from "@/data/seedKols";
+import { displayKolEr } from "@/utils/kolMetrics";
 
 const TopKolsCard = () => {
   const { kols } = useKol();
@@ -34,11 +36,7 @@ const TopKolsCard = () => {
             className="p-4 sm:p-6 hover:bg-slate-50 transition-colors flex items-center justify-between"
           >
             <div className="flex items-center gap-4 min-w-0">
-              <img
-                src={kol.avatar}
-                alt={kol.name}
-                className="w-10 h-10 rounded-full border border-slate-200"
-              />
+              <InitialsAvatar name={kol.name} src={kol.avatar} className="w-10 h-10" />
               <div className="min-w-0">
                 <h4 className="font-semibold text-slate-800 flex items-center gap-1">
                   {kol.name} <CheckCircle size={14} className="text-blue-500" />
@@ -55,7 +53,7 @@ const TopKolsCard = () => {
               </div>
               <div className="hidden sm:block">
                 <p className="text-xs text-slate-500 mb-0.5">Eng. Rate</p>
-                <p className="font-semibold text-emerald-600">{kol.er}%</p>
+                <p className="font-semibold text-emerald-600">{displayKolEr(kol)}%</p>
               </div>
               <div>
                 <p className="text-xs text-slate-500 mb-0.5">Rating</p>

@@ -11,8 +11,11 @@ import NewCampaignDialog from "@/components/campaigns/NewCampaignDialog";
 import ShareCampaignDialog from "@/components/applications/ShareCampaignDialog";
 import { campaignTypeOf } from "@/components/shared/CampaignTypeBadge";
 import PageHeader from "@/components/shared/PageHeader";
+import { useAdSpend } from "@/context/AdSpendContext";
 import { useApplications } from "@/context/ApplicationsContext";
 import { useCampaigns } from "@/context/CampaignsContext";
+import { useSettlements } from "@/context/SettlementsContext";
+import { campaignMetrics, type CampaignMetrics } from "@/utils/campaignMetrics";
 import type { Campaign } from "@/types";
 
 type DialogMode =
@@ -35,6 +38,8 @@ const tabs: { id: PageTab; label: string; icon: typeof Megaphone }[] = [
 const CampaignsPage = () => {
   const { applications } = useApplications();
   const { campaigns } = useCampaigns();
+  const { settlements } = useSettlements();
+  const { adRows } = useAdSpend();
   const [tab, setTab] = useState<PageTab>("campaigns");
   const [search, setSearch] = useState<string>("");
   const [status, setStatus] = useState<CampaignStatusFilter>("All");
@@ -47,13 +52,16 @@ const CampaignsPage = () => {
    */
   const [templatesOpen, setTemplatesOpen] = useState(false);
 
-  const applicationCounts = useMemo<Record<number, number>>(() => {
-    const counts: Record<number, number> = {};
-    for (const a of applications) {
-      counts[a.campaignId] = (counts[a.campaignId] ?? 0) + 1;
+  // Every campaign count, progress % and actual spend is computed from the
+  // live applications, settlements and ad rows — never the stored kols/
+  // progress snapshots on the campaign record.
+  const metricsByCampaign = useMemo<Record<number, CampaignMetrics>>(() => {
+    const map: Record<number, CampaignMetrics> = {};
+    for (const campaign of campaigns) {
+      map[campaign.id] = campaignMetrics(campaign, applications, settlements, adRows);
     }
-    return counts;
-  }, [applications]);
+    return map;
+  }, [campaigns, applications, settlements, adRows]);
 
   const filtered = useMemo<Campaign[]>(() => {
     return campaigns.filter((c) => {
@@ -122,7 +130,7 @@ const CampaignsPage = () => {
           />
           <CampaignsTable
             campaigns={filtered}
-            applicationCounts={applicationCounts}
+            metricsByCampaign={metricsByCampaign}
             onShare={setSharing}
             onEdit={(c) => setDialog({ kind: "edit", campaign: c })}
           />

@@ -1,16 +1,30 @@
-import { ExternalLink, History, Mail, MessageCircle, Save, X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { ExternalLink, History, Mail, MessageCircle, Pencil, Save, Trash2, X } from "lucide-react";
+import { useEffect, useId, useState, type FormEvent } from "react";
+import InitialsAvatar from "@/components/shared/InitialsAvatar";
 import PlatformBadge from "@/components/shared/PlatformBadge";
 import StatusBadge from "@/components/shared/StatusBadge";
-import { formatFollowers } from "@/data/seedKols";
+import { formatFollowers, normaliseHandle, parseFollowerCount } from "@/data/seedKols";
 import { useCampaigns } from "@/context/CampaignsContext";
 import { useKol } from "@/context/KolContext";
-import type { Kol } from "@/types";
+import { formatRateCard } from "@/utils/format";
+import { hasNegativeNumber, validateRateCardInput } from "@/utils/inputValidation";
+import { displayKolEr } from "@/utils/kolMetrics";
+import type { Kol, KolTier, Platform } from "@/types";
 
 interface KolProfileDialogProps {
   kol: Kol;
   onClose: () => void;
 }
+
+const platformOptions: Platform[] = [
+  "Instagram",
+  "Facebook",
+  "Threads",
+  "TikTok",
+  "Xiaohongshu",
+  "YouTube",
+];
+const tierOptions: KolTier[] = ["Nano", "Micro", "Mid", "Macro", "Mega"];
 
 const sourceLabels: Record<Kol["source"], string> = {
   fb_group: "FB group",
@@ -20,10 +34,48 @@ const sourceLabels: Record<Kol["source"], string> = {
   other: "Other",
 };
 
+interface CoreForm {
+  name: string;
+  handle: string;
+  platform: Platform;
+  followers: string;
+  rateCard: string;
+  whatsapp: string;
+  email: string;
+  niches: string;
+  tier: KolTier;
+  notes: string;
+}
+
+interface CoreErrors {
+  name?: string;
+  handle?: string;
+  followers?: string;
+  rateCard?: string;
+}
+
+const coreFormFrom = (kol: Kol): CoreForm => ({
+  name: kol.name,
+  handle: kol.handle,
+  platform: kol.primaryPlatform,
+  followers: String(kol.followers),
+  rateCard: formatRateCard(kol.rateCard),
+  whatsapp: kol.whatsapp,
+  email: kol.email,
+  niches: kol.niches.join(", "),
+  tier: kol.tier,
+  notes: kol.notes ?? "",
+});
+
 const KolProfileDialog = ({ kol, onClose }: KolProfileDialogProps) => {
   const { getById: getCampaignById } = useCampaigns();
-  const { updateKol } = useKol();
+  const { updateKol, deleteKol, findByHandle } = useKol();
   const uid = useId();
+  const [editing, setEditing] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [coreForm, setCoreForm] = useState<CoreForm>(() => coreFormFrom(kol));
+  const [coreErrors, setCoreErrors] = useState<CoreErrors>({});
+  const [savedCore, setSavedCore] = useState(false);
   const [ops, setOps] = useState({
     lists: (kol.lists ?? []).join(", "),
     profileUrl: kol.profileUrl ?? "",
@@ -31,6 +83,80 @@ const KolProfileDialog = ({ kol, onClose }: KolProfileDialogProps) => {
     avgRevisions: String(kol.reliability?.avgRevisions ?? 0),
   });
   const [savedOps, setSavedOps] = useState(false);
+
+  const startEdit = () => {
+    setCoreForm(coreFormFrom(kol));
+    setCoreErrors({});
+    setSavedCore(false);
+    setDeleteConfirm(false);
+    setEditing(true);
+  };
+
+  const updateCore = <K extends keyof CoreForm>(key: K, value: CoreForm[K]) => {
+    setCoreForm((prev) => ({ ...prev, [key]: value }));
+    if (key === "name" || key === "handle" || key === "followers" || key === "rateCard") {
+      const fieldKey = key as keyof CoreErrors;
+      setCoreErrors((prev) => (prev[fieldKey] ? { ...prev, [fieldKey]: undefined } : prev));
+    }
+  };
+
+  const handleCoreSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const errors: CoreErrors = {};
+    const name = coreForm.name.trim();
+    if (!name) errors.name = "Name is required.";
+    const handle = normaliseHandle(coreForm.handle);
+    if (!handle) {
+      errors.handle = "Handle is required.";
+    } else {
+      const duplicate = findByHandle(handle);
+      if (duplicate && duplicate.id !== kol.id) {
+        errors.handle = "This handle is already in the CRM.";
+      }
+    }
+    if (hasNegativeNumber(coreForm.followers)) {
+      errors.followers = "Followers cannot be negative.";
+    }
+    const rateCardError = validateRateCardInput(coreForm.rateCard);
+    if (rateCardError) errors.rateCard = rateCardError;
+
+    if (errors.name || errors.handle || errors.followers || errors.rateCard) {
+      setCoreErrors(errors);
+      return;
+    }
+
+    const platform = coreForm.platform;
+    updateKol(kol.id, {
+      name,
+      handle,
+      primaryPlatform: platform,
+      platforms: [
+        platform,
+        ...kol.platforms.filter(
+          (candidate) => candidate !== kol.primaryPlatform && candidate !== platform,
+        ),
+      ],
+      followers: parseFollowerCount(coreForm.followers),
+      rateCard: formatRateCard(coreForm.rateCard),
+      whatsapp: coreForm.whatsapp.trim(),
+      email: coreForm.email.trim(),
+      niches: coreForm.niches
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+      tier: coreForm.tier,
+      notes: coreForm.notes.trim() || undefined,
+    });
+    setCoreErrors({});
+    setEditing(false);
+    setSavedCore(true);
+    setTimeout(() => setSavedCore(false), 1500);
+  };
+
+  const handleDelete = () => {
+    deleteKol(kol.id);
+    onClose();
+  };
 
   /*
    * Every control in this section is editable, so every one of them is in the
@@ -81,13 +207,9 @@ const KolProfileDialog = ({ kol, onClose }: KolProfileDialogProps) => {
         className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+        <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-4 min-w-0">
-            <img
-              src={kol.avatar}
-              alt={kol.name}
-              className="w-14 h-14 rounded-full border border-slate-200 flex-shrink-0"
-            />
+            <InitialsAvatar name={kol.name} src={kol.avatar} className="w-14 h-14" />
             <div className="min-w-0">
               <h3 id={`${uid}-title`} className="text-lg font-bold text-slate-800 truncate">
                 {kol.name}
@@ -99,68 +221,268 @@ const KolProfileDialog = ({ kol, onClose }: KolProfileDialogProps) => {
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            aria-label="Close dialog"
-            onClick={onClose}
-            className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-2 flex-wrap justify-end">
+            {!editing ? (
+              <button
+                type="button"
+                onClick={startEdit}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50"
+              >
+                <Pencil size={13} /> Edit Core Profile
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setDeleteConfirm(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-rose-200 bg-white text-rose-600 text-xs font-medium hover:bg-rose-50"
+            >
+              <Trash2 size={13} /> Delete KOL
+            </button>
+            <button
+              type="button"
+              aria-label="Close dialog"
+              onClick={onClose}
+              className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-auto p-6 space-y-6 scrollbar-thin">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Stat label="Followers" value={formatFollowers(kol.followers)} />
-            <Stat label="Engagement" value={`${kol.er}%`} />
-            <Stat label="Rating" value={String(kol.rating)} />
-            <Stat label="Rate card" value={kol.rateCard} />
-          </div>
+          {deleteConfirm ? (
+            <div
+              role="alertdialog"
+              aria-label="Confirm delete KOL"
+              className="rounded-xl border border-rose-200 bg-rose-50 p-4"
+            >
+              <p className="text-sm font-semibold text-rose-800">
+                {`Delete ${kol.name}? This cannot be undone.`}
+              </p>
+              <p className="text-xs text-rose-600 mt-1">
+                This permanently removes the creator from the KOL database.
+              </p>
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirm(false)}
+                  className="px-3 py-1.5 rounded-md border border-slate-200 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  className="px-3 py-1.5 rounded-md bg-rose-600 text-white text-xs font-medium hover:bg-rose-700"
+                >
+                  Delete KOL
+                </button>
+              </div>
+            </div>
+          ) : null}
 
-          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <Detail label="Niches" value={kol.niches.join(", ") || "—"} />
-            <Detail label="Region" value={kol.region || "—"} />
-            <Detail label="Source" value={sourceLabels[kol.source]} />
-            <Detail label="Tier" value={kol.tier} />
-            <Detail label="Tags" value={kol.tags.join(", ") || "—"} />
-            <Detail label="Added" value={kol.dateAdded.slice(0, 10)} />
-            <Detail
-              label="Last contacted"
-              value={kol.lastContactedAt ? kol.lastContactedAt.slice(0, 10) : "—"}
-            />
-            <Detail
-              label="WhatsApp"
-              value={
-                kol.whatsapp ? (
-                  <a
-                    href={`https://wa.me/${kol.whatsapp.replace(/[^\d]/g, "")}`}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="inline-flex items-center gap-1 text-slate-700 hover:underline"
+          {savedCore ? (
+            <p
+              role="status"
+              className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2"
+            >
+              Core profile updated.
+            </p>
+          ) : null}
+
+          {editing ? (
+            <form onSubmit={handleCoreSubmit} noValidate className="border border-slate-200 rounded-lg p-4">
+              <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-3">
+                Edit core profile
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <CoreField
+                  id={uid + "-edit-name"}
+                  label="Name"
+                  value={coreForm.name}
+                  onChange={(value) => updateCore("name", value)}
+                  error={coreErrors.name}
+                  placeholder="Jane Wong"
+                />
+                <CoreField
+                  id={uid + "-edit-handle"}
+                  label="Handle"
+                  value={coreForm.handle}
+                  onChange={(value) => updateCore("handle", value)}
+                  error={coreErrors.handle}
+                  placeholder="jane.shoots"
+                />
+                <div>
+                  <label
+                    htmlFor={uid + "-edit-platform"}
+                    className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1"
                   >
-                    <MessageCircle size={12} /> {kol.whatsapp}
-                  </a>
-                ) : (
-                  "—"
-                )
-              }
-            />
-            <Detail
-              label="Email"
-              value={
-                kol.email ? (
-                  <a
-                    href={`mailto:${kol.email}`}
-                    className="inline-flex items-center gap-1 text-slate-700 hover:underline"
+                    Platform
+                  </label>
+                  <select
+                    id={uid + "-edit-platform"}
+                    value={coreForm.platform}
+                    onChange={(event) => updateCore("platform", event.target.value as Platform)}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none"
                   >
-                    <Mail size={12} /> {kol.email}
-                  </a>
-                ) : (
-                  "—"
-                )
-              }
-            />
-          </dl>
+                    {platformOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <CoreField
+                  id={uid + "-edit-followers"}
+                  label="Followers"
+                  value={coreForm.followers}
+                  onChange={(value) => updateCore("followers", value)}
+                  error={coreErrors.followers}
+                  placeholder="25000"
+                />
+                <CoreField
+                  id={uid + "-edit-rate"}
+                  label="Rate card"
+                  value={coreForm.rateCard}
+                  onChange={(value) => updateCore("rateCard", value)}
+                  error={coreErrors.rateCard}
+                  placeholder="HK$1,200"
+                />
+                <CoreField
+                  id={uid + "-edit-whatsapp"}
+                  label="WhatsApp"
+                  value={coreForm.whatsapp}
+                  onChange={(value) => updateCore("whatsapp", value)}
+                  placeholder="+852 9123 4567"
+                />
+                <CoreField
+                  id={uid + "-edit-email"}
+                  label="Email"
+                  type="email"
+                  value={coreForm.email}
+                  onChange={(value) => updateCore("email", value)}
+                  placeholder="jane@example.com"
+                />
+                <div>
+                  <label
+                    htmlFor={uid + "-edit-tier"}
+                    className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1"
+                  >
+                    Tier
+                  </label>
+                  <select
+                    id={uid + "-edit-tier"}
+                    value={coreForm.tier}
+                    onChange={(event) => updateCore("tier", event.target.value as KolTier)}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none"
+                  >
+                    {tierOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <CoreField
+                    id={uid + "-edit-niches"}
+                    label="Niches"
+                    value={coreForm.niches}
+                    onChange={(value) => updateCore("niches", value)}
+                    placeholder="Fashion, Lifestyle"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor={uid + "-edit-notes"}
+                    className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1"
+                  >
+                    Notes
+                  </label>
+                  <textarea
+                    id={uid + "-edit-notes"}
+                    value={coreForm.notes}
+                    onChange={(event) => updateCore("notes", event.target.value)}
+                    rows={3}
+                    placeholder="Working notes about this creator"
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 outline-none"
+                  />
+                </div>
+              </div>
+              <div className="mt-4 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(false);
+                    setCoreErrors({});
+                  }}
+                  className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 text-white rounded-lg text-xs font-medium hover:bg-slate-800"
+                >
+                  <Save size={13} /> Save changes
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <Stat label="Followers" value={formatFollowers(kol.followers)} />
+                <Stat label="Engagement" value={`${displayKolEr(kol)}%`} />
+                <Stat label="Rating" value={String(kol.rating)} />
+                <Stat label="Rate card" value={formatRateCard(kol.rateCard)} />
+              </div>
+
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                <Detail label="Niches" value={kol.niches.join(", ") || "—"} />
+                <Detail label="Region" value={kol.region || "—"} />
+                <Detail label="Source" value={sourceLabels[kol.source]} />
+                <Detail label="Tier" value={kol.tier} />
+                <Detail label="Tags" value={kol.tags.join(", ") || "—"} />
+                <Detail label="Added" value={kol.dateAdded.slice(0, 10)} />
+                <Detail
+                  label="Last contacted"
+                  value={kol.lastContactedAt ? kol.lastContactedAt.slice(0, 10) : "—"}
+                />
+                <Detail
+                  label="WhatsApp"
+                  value={
+                    kol.whatsapp ? (
+                      <a
+                        href={`https://wa.me/${kol.whatsapp.replace(/[^\d]/g, "")}`}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="inline-flex items-center gap-1 text-slate-700 hover:underline"
+                      >
+                        <MessageCircle size={12} /> {kol.whatsapp}
+                      </a>
+                    ) : (
+                      "—"
+                    )
+                  }
+                />
+                <Detail
+                  label="Email"
+                  value={
+                    kol.email ? (
+                      <a
+                        href={`mailto:${kol.email}`}
+                        className="inline-flex items-center gap-1 text-slate-700 hover:underline"
+                      >
+                        <Mail size={12} /> {kol.email}
+                      </a>
+                    ) : (
+                      "—"
+                    )
+                  }
+                />
+              </dl>
+            </>
+          )}
 
           <div className="border border-slate-200 rounded-lg p-4">
             <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-3">
@@ -336,6 +658,46 @@ const KolProfileDialog = ({ kol, onClose }: KolProfileDialogProps) => {
     </div>
   );
 };
+
+const CoreField = ({
+  id,
+  label,
+  value,
+  onChange,
+  error,
+  placeholder,
+  type = "text",
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+  placeholder?: string;
+  type?: string;
+}) => (
+  <div>
+    <label
+      htmlFor={id}
+      className="block text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1"
+    >
+      {label}
+    </label>
+    <input
+      id={id}
+      type={type}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={placeholder}
+      aria-invalid={error ? "true" : undefined}
+      className={
+        "w-full px-3 py-2 bg-white border rounded-lg text-sm outline-none " +
+        (error ? "border-rose-300 focus:border-rose-400" : "border-slate-200 focus:border-slate-400")
+      }
+    />
+    {error ? <p className="mt-1 text-xs text-rose-600">{error}</p> : null}
+  </div>
+);
 
 const Stat = ({ label, value }: { label: string; value: string }) => (
   <div className="bg-slate-50 border border-slate-100 rounded-lg p-3 text-center">

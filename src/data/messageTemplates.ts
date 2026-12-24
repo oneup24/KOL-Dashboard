@@ -260,13 +260,13 @@ const feeText = (campaign?: Campaign): string => {
   const explicit = campaign.feeDisplayText?.trim();
   if (explicit) return explicit;
   if (campaign.feeModel === "flat") {
-    return `Flat fee of $${campaign.feePerKol.toLocaleString("en-US")} per KOL`;
+    return `Flat fee of HK$${campaign.feePerKol.toLocaleString("en-US")} per KOL`;
   }
   if (campaign.feeModel === "commission") {
     return `${campaign.commissionPct}% commission per sale`;
   }
   if (campaign.feeModel === "flat_commission") {
-    return `Flat fee of $${campaign.feePerKol.toLocaleString("en-US")} plus ${campaign.commissionPct}% commission`;
+    return `Flat fee of HK$${campaign.feePerKol.toLocaleString("en-US")} plus ${campaign.commissionPct}% commission`;
   }
   return "A special gift for every selected KOL";
 };

@@ -97,7 +97,7 @@ const CampaignBrief = ({ campaign }: CampaignBriefProps) => (
           </li>
           <li className="flex items-start gap-2">
             <Check size={16} className="text-emerald-500 mt-0.5 flex-shrink-0" />
-            Featured on @fxcreations if performance is strong
+            Featured on {campaign.brandName?.trim() || "LegionOne"} channels if performance is strong
           </li>
         </ul>
 

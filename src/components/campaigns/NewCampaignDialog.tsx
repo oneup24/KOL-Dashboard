@@ -31,6 +31,8 @@ import {
   DEFAULT_PROMO_CODE_TEMPLATE,
   PROMO_CODE_TOKENS,
 } from "@/data/promoCode";
+import { isSupabaseConfigured } from "@/lib/supabase";
+import { hasNegativeNumber } from "@/utils/inputValidation";
 import type {
   Campaign,
   CampaignAudience,
@@ -167,7 +169,7 @@ const blank: FormState = {
   deliverables: [],
   requirementsText: "",
   mandatoryTags: "",
-  mandatoryMentions: "@fxcreations",
+  mandatoryMentions: "",
   disclosureText: "#廣告 Advertisement",
   briefDocUrl: "",
   storeIds: [],
@@ -312,6 +314,14 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
   );
   const [tab, setTab] = useState<TabId>("basics");
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    budget?: string;
+    totalBudget?: string;
+    feePerKol?: string;
+    commissionPct?: string;
+    actualSpendHkd?: string;
+    revenueHkd?: string;
+  }>({});
   const [saving, setSaving] = useState<boolean>(false);
   // Set when the marketer tries to save while no sheet is connected: the
   // campaign would live in this browser only, and be gone on the next reload.
@@ -320,6 +330,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
   useEffect(() => {
     if (!mode) return;
     setError(null);
+    setFieldErrors({});
     setConfirmNoSheet(false);
     setTab("basics");
     setForm(mode.kind === "edit" ? toForm(mode.campaign) : blank);
@@ -361,8 +372,22 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
 
   if (!mode) return null;
 
-  const update = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+  const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((p) => ({ ...p, [key]: value }));
+    if (
+      key === "budget" ||
+      key === "totalBudget" ||
+      key === "feePerKol" ||
+      key === "commissionPct" ||
+      key === "actualSpendHkd" ||
+      key === "revenueHkd"
+    ) {
+      const fieldKey = key as keyof typeof fieldErrors;
+      setFieldErrors((prev) =>
+        prev[fieldKey] ? { ...prev, [fieldKey]: undefined } : prev,
+      );
+    }
+  };
 
   const toggle = <T,>(list: T[], item: T): T[] =>
     list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
@@ -447,17 +472,62 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
       setError("Campaign code must be 2–4 letters or digits (e.g. AGS).");
       return;
     }
+    const isNegative = (raw: string): boolean => {
+      if (!raw.trim()) return false;
+      const numeric = Number(raw.trim().replace(/,/g, ""));
+      return hasNegativeNumber(raw) || (Number.isFinite(numeric) && numeric < 0);
+    };
+    const nextFieldErrors: typeof fieldErrors = {};
+    if (isNegative(form.budget)) nextFieldErrors.budget = "Budget cannot be negative.";
+    if (isNegative(form.totalBudget)) {
+      nextFieldErrors.totalBudget = "Total budget cannot be negative.";
+    }
+    if (isNegative(form.feePerKol)) {
+      nextFieldErrors.feePerKol = "Fee per KOL cannot be negative.";
+    }
+    if (isNegative(form.commissionPct)) {
+      nextFieldErrors.commissionPct = "Commission % cannot be negative.";
+    }
+    if (isNegative(form.actualSpendHkd)) {
+      nextFieldErrors.actualSpendHkd = "Actual spend cannot be negative.";
+    }
+    if (isNegative(form.revenueHkd)) {
+      nextFieldErrors.revenueHkd = "Attributed revenue cannot be negative.";
+    }
+    if (
+      nextFieldErrors.budget ||
+      nextFieldErrors.totalBudget ||
+      nextFieldErrors.feePerKol ||
+      nextFieldErrors.commissionPct ||
+      nextFieldErrors.actualSpendHkd ||
+      nextFieldErrors.revenueHkd
+    ) {
+      setFieldErrors(nextFieldErrors);
+      setError(
+        nextFieldErrors.budget ??
+          nextFieldErrors.totalBudget ??
+          nextFieldErrors.feePerKol ??
+          nextFieldErrors.commissionPct ??
+          nextFieldErrors.actualSpendHkd ??
+          nextFieldErrors.revenueHkd ??
+          "Amounts cannot be negative.",
+      );
+      setTab(nextFieldErrors.budget ? "basics" : "money");
+      return;
+    }
+    setFieldErrors({});
     if (invalidOptionalNumber(form.actualSpendHkd) || invalidOptionalNumber(form.revenueHkd)) {
       setError("Actual spend and attributed revenue must be zero or a positive number.");
+      setTab("money");
       return;
     }
     if (form.filesUrl.trim() && !/^https?:\/\//i.test(form.filesUrl.trim())) {
       setError("Files URL must start with http:// or https://.");
       return;
     }
-    // Without a sheet the campaign only exists in this browser — it is lost
-    // on the next refresh. The marketer is told, but never blocked.
-    if (!sheetEnabled && !confirmNoSheet) {
+    // Supabase deliberately has no Google Sheet: the database is the system
+    // of record, so the local-only warning must never appear there.
+    if (!sheetEnabled && !isSupabaseConfigured && !confirmNoSheet) {
       setConfirmNoSheet(true);
       return;
     }
@@ -477,6 +547,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
         aria-modal="true"
         aria-labelledby={`${uid}-title`}
         onSubmit={handleSubmit}
+        noValidate
         className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between flex-shrink-0">
@@ -500,7 +571,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
           </button>
         </div>
 
-        {confirmNoSheet ? (
+        {confirmNoSheet && !isSupabaseConfigured ? (
           <div className="flex-shrink-0 border-b border-amber-200 bg-amber-50 px-6 py-3">
             <p className="text-sm font-semibold text-amber-900 flex items-start gap-2">
               <AlertTriangle size={15} className="mt-0.5 flex-shrink-0" />
@@ -610,7 +681,8 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
                   label="Budget"
                   value={form.budget}
                   onChange={(v) => update("budget", v)}
-                  placeholder="$10,000"
+                  placeholder="HK$10,000"
+                  error={fieldErrors.budget}
                 />
                 <Field
                   label="Campaign code"
@@ -677,7 +749,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
               <p className="mt-4 rounded-lg bg-slate-50 border border-slate-100 px-3 py-2 text-xs text-slate-500">
                 Promo codes are generated automatically per KOL when you approve an application
                 (format{" "}
-                <span className="font-mono text-slate-600">{"FX-{CAMPAIGN_CODE}-{KOL}"}</span>
+                <span className="font-mono text-slate-600">{"BRAND-{CAMPAIGN_CODE}-{KOL}"}</span>
                 ). Set the campaign code above.
               </p>
             </Section>
@@ -697,7 +769,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
                   label="Product URL"
                   value={form.productUrl}
                   onChange={(v) => update("productUrl", v)}
-                  placeholder="https://fxcreations.com/..."
+                  placeholder="https://yourbrand.com/..."
                   type="url"
                 />
                 <div className="sm:col-span-2">
@@ -804,7 +876,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
                                 ),
                               )
                             }
-                            placeholder="FX-AGS-SND-28"
+                            placeholder="BRAND-AGS-SND-28"
                           />
                         </div>
                         <div>
@@ -1119,7 +1191,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
                     rows={4}
                     value={form.requirementsText}
                     onChange={(e) => update("requirementsText", e.target.value)}
-                    placeholder={"Tag @fxcreations\nUse #AGSSummer\nMention suspension feature"}
+                    placeholder={"Tag @yourbrand\nUse #AGSSummer\nMention suspension feature"}
                     className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none resize-none"
                   />
                 </div>
@@ -1131,7 +1203,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
                       type="text"
                       value={form.mandatoryTags}
                       onChange={(e) => update("mandatoryTags", e.target.value)}
-                      placeholder="#AGSSummer, #FXBackToSchool"
+                      placeholder="#AGSSummer, #BackToSchool"
                       className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
                     />
                   </div>
@@ -1142,7 +1214,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
                       type="text"
                       value={form.mandatoryMentions}
                       onChange={(e) => update("mandatoryMentions", e.target.value)}
-                      placeholder="@fxcreations"
+                      placeholder="@yourbrand"
                       className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
                     />
                   </div>
@@ -1251,18 +1323,21 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
                   type="number"
                   value={form.feePerKol}
                   onChange={(v) => update("feePerKol", v)}
+                  error={fieldErrors.feePerKol}
                 />
                 <Field
                   label="Commission %"
                   type="number"
                   value={form.commissionPct}
                   onChange={(v) => update("commissionPct", v)}
+                  error={fieldErrors.commissionPct}
                 />
                 <Field
                   label="Total budget (HK$)"
                   type="number"
                   value={form.totalBudget}
                   onChange={(v) => update("totalBudget", v)}
+                  error={fieldErrors.totalBudget}
                 />
               </div>
 
@@ -1295,6 +1370,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
                   value={form.actualSpendHkd}
                   onChange={(v) => update("actualSpendHkd", v)}
                   placeholder="e.g. 12000"
+                  error={fieldErrors.actualSpendHkd}
                 />
                 <Field
                   label="Attributed Revenue (HKD)"
@@ -1302,6 +1378,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
                   value={form.revenueHkd}
                   onChange={(v) => update("revenueHkd", v)}
                   placeholder="e.g. 38000"
+                  error={fieldErrors.revenueHkd}
                 />
                 <div className="sm:col-span-2">
                   <Field
@@ -1317,7 +1394,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
               </div>
               <p className="mt-3 text-xs text-slate-500">
                 What the campaign actually cost and returned. The Ad Spend &amp; ROAS tab uses
-                these for Blended Marketing ROI.
+                these for Blended Net ROI.
               </p>
             </Section>
 
@@ -1327,7 +1404,7 @@ const NewCampaignDialog = ({ mode, onClose }: NewCampaignDialogProps) => {
                   label="Code pattern"
                   value={form.promoCodeTemplate}
                   onChange={(v) => update("promoCodeTemplate", v)}
-                  placeholder="FX-{campaign}-{kol}"
+                  placeholder="BRAND-{CAMPAIGN_CODE}-{KOL}"
                 />
                 <Field
                   label="What the code is worth"
@@ -1460,6 +1537,7 @@ interface FieldProps {
   type?: string;
   required?: boolean;
   hint?: string;
+  error?: string;
 }
 
 const Field = ({
@@ -1470,6 +1548,7 @@ const Field = ({
   type = "text",
   required,
   hint,
+  error,
 }: FieldProps) => {
   const id = useId();
   return (
@@ -1484,8 +1563,15 @@ const Field = ({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+        aria-invalid={error ? "true" : undefined}
+        className={
+          "w-full px-3 py-2.5 bg-white border rounded-lg text-sm focus:ring-2 focus:ring-slate-100 outline-none " +
+          (error
+            ? "border-rose-300 focus:border-rose-400"
+            : "border-slate-200 focus:border-slate-400")
+        }
       />
+      {error ? <p className="mt-1 text-xs text-rose-600">{error}</p> : null}
     </div>
   );
 };

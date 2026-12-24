@@ -10,7 +10,7 @@ import PublicHeader from "@/components/public/PublicHeader";
 import usePublicCampaign from "@/components/public/usePublicCampaign";
 import { useCampaignMeta } from "@/components/public/useCampaignMeta";
 import { isPastDeadline } from "@/components/shared/workflow";
-import { Clock, ExternalLink, Loader2, RefreshCw } from "lucide-react";
+import { Clock, Loader2, RefreshCw } from "lucide-react";
 
 /**
  * The page a KOL sees when they open a share link.
@@ -26,6 +26,7 @@ const PublicCampaignPage = () => {
   const [submittedId, setSubmittedId] = useState<string | null>(null);
 
   const campaign = state.status === "ready" ? state.campaign : undefined;
+  const brandName = campaign?.brandName?.trim() || "LegionOne";
 
   // Social preview tags for the share link.
   useCampaignMeta(campaign);
@@ -34,7 +35,7 @@ const PublicCampaignPage = () => {
     const failed = state.status === "error";
     return (
       <div className="min-h-screen bg-white flex flex-col">
-        <PublicHeader />
+        <PublicHeader brandName={brandName} />
         <div className="flex-1 max-w-2xl mx-auto px-4 sm:px-6 py-24 text-center">
           {failed ? (
             <>
@@ -66,7 +67,7 @@ const PublicCampaignPage = () => {
             </>
           )}
         </div>
-        <PublicFooter />
+        <PublicFooter brandName={brandName} />
       </div>
     );
   }
@@ -74,30 +75,18 @@ const PublicCampaignPage = () => {
   if (!campaign) {
     return (
       <div className="min-h-screen bg-white flex flex-col">
-        <PublicHeader />
+        <PublicHeader brandName={brandName} />
         <div className="flex-1 max-w-2xl mx-auto px-4 sm:px-6 py-24 text-center">
           <div className="mx-auto w-16 h-16 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
             <Clock size={32} />
           </div>
           <h1 className="mt-6 text-2xl font-bold text-slate-900">Campaign not found</h1>
           <p className="mt-2 text-slate-600">
-            The link you used may have expired or is incorrect. Please check with the FX Creations
+            The link you used may have expired or is incorrect. Please check with the {brandName}{" "}
             marketing team.
           </p>
-          {/*
-            An internal link here would drop the KOL into the marketer
-            dashboard — the only safe destination is the public website.
-          */}
-          <a
-            href="https://fxcreations.com"
-            target="_blank"
-            rel="noreferrer noopener"
-            className="mt-8 inline-flex items-center gap-2 text-sm text-slate-700 underline"
-          >
-            <ExternalLink size={14} /> Visit fxcreations.com
-          </a>
         </div>
-        <PublicFooter />
+        <PublicFooter brandName={brandName} />
       </div>
     );
   }
@@ -111,7 +100,7 @@ const PublicCampaignPage = () => {
 
   return (
     <div className="min-h-screen bg-white flex flex-col">
-      <PublicHeader campaignName={campaign.name} />
+      <PublicHeader campaignName={campaign.name} brandName={brandName} />
       <CampaignHero campaign={campaign} canApply={isOpen} />
       <CampaignBrief campaign={campaign} />
 
@@ -135,12 +124,12 @@ const PublicCampaignPage = () => {
               {deadlinePassed ? (
                 <>
                   Applications for this campaign closed on {deadline}. Follow{" "}
-                  <span className="font-medium">@fxcreations</span> for upcoming campaigns.
+                  <span className="font-medium">{brandName}</span> for upcoming campaigns.
                 </>
               ) : (
                 <>
                   This campaign isn&apos;t currently accepting new KOL applications. Check back
-                  later or follow <span className="font-medium">@fxcreations</span> for upcoming
+                  later or follow <span className="font-medium">{brandName}</span> for upcoming
                   campaigns.
                 </>
               )}
@@ -149,7 +138,7 @@ const PublicCampaignPage = () => {
         </section>
       )}
 
-      <PublicFooter />
+      <PublicFooter brandName={brandName} />
     </div>
   );
 };

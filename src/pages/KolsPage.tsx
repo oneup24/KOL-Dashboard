@@ -31,7 +31,8 @@ const KolsPage = () => {
   );
 
   // The dialog is passed the live record, so edits made inside it show up at once.
-  const liveProfile = profile ? (kols.find((k) => k.id === profile.id) ?? profile) : null;
+  // Once the record is deleted it disappears from the list, which closes the dialog.
+  const liveProfile = profile ? (kols.find((k) => k.id === profile.id) ?? null) : null;
 
   /**
    * The front door for a pasted link: one field, no drawer hunting.

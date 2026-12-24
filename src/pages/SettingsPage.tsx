@@ -426,7 +426,7 @@ const SettingsPage = () => {
                 setBrandDraft(event.target.value);
                 if (brandSaved) setBrandSaved(false);
               }}
-              placeholder={brandName || "e.g. FX Creations"}
+              placeholder={brandName || "e.g. Your Brand Name"}
               className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none disabled:bg-slate-50 disabled:text-slate-500"
             />
             <p className="mt-2 text-xs text-slate-500">

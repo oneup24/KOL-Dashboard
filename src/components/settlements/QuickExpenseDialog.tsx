@@ -19,6 +19,7 @@ import {
 import { EXPENSE_CATEGORY_LABELS, EXPENSE_CATEGORY_ORDER } from "@/utils/bookkeeping";
 import { todayIso } from "@/utils/cashflow";
 import { formatHkd } from "@/utils/format";
+import { hasNegativeNumber } from "@/utils/inputValidation";
 import { expenseEntityId } from "@/utils/settlementRules";
 import type { ExpenseCategory } from "@/types";
 
@@ -193,7 +194,12 @@ const QuickExpenseDialog = ({ onClose, onSaved }: QuickExpenseDialogProps) => {
       setError("Enter the merchant or vendor name.");
       return;
     }
-    const value = Number(amount);
+    const rawAmount = amount.trim();
+    if (hasNegativeNumber(rawAmount) || Number(rawAmount) < 0) {
+      setError("Amount cannot be negative.");
+      return;
+    }
+    const value = Number(rawAmount);
     if (!Number.isFinite(value) || value <= 0) {
       setError("Enter an amount greater than zero.");
       return;
@@ -267,7 +273,7 @@ const QuickExpenseDialog = ({ onClose, onSaved }: QuickExpenseDialogProps) => {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+        <form onSubmit={handleSubmit} noValidate className="flex-1 min-h-0 flex flex-col">
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
             <div
               onDragOver={handleDragOver}

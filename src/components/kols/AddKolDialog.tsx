@@ -22,6 +22,8 @@ import { useCampaigns } from "@/context/CampaignsContext";
 import { useKol } from "@/context/KolContext";
 import { parseFollowerCount } from "@/data/seedKols";
 import { enrichKolProfile, type EnrichKolResult } from "@/services/kolEnrichApi";
+import { formatRateCard } from "@/utils/format";
+import { hasNegativeNumber, validateRateCardInput } from "@/utils/inputValidation";
 import { parseKolSourceInput } from "@/utils/kolUrl";
 import type { Kol, KolTier, OutreachTier, Platform } from "@/types";
 
@@ -82,6 +84,10 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource, autoFetch }: Add
   const { inviteKolToCampaign } = useApplications();
   const uid = useId();
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    followers?: string;
+    rateCard?: string;
+  }>({});
   const seeded = useMemo(
     () => (initialSource?.trim() ? parseKolSourceInput(initialSource) : null),
     [initialSource],
@@ -99,7 +105,7 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource, autoFetch }: Add
     niches: "",
     region: "HK",
     tier: "Micro" as KolTier,
-    rateCard: "$0",
+    rateCard: "HK$0",
     notes: "",
     lists: [] as string[],
     shippingAddress: "",
@@ -114,8 +120,15 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource, autoFetch }: Add
   const autoFetched = useRef(false);
   const fetchInFlight = useRef(false);
 
-  const update = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
+  const update = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+    if (key === "followers" || key === "rateCard") {
+      const fieldKey = key as "followers" | "rateCard";
+      setFieldErrors((prev) =>
+        prev[fieldKey] ? { ...prev, [fieldKey]: undefined } : prev,
+      );
+    }
+  };
 
   // Escape closes the dialog.
   useEffect(() => {
@@ -263,7 +276,10 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource, autoFetch }: Add
   const campaignOptions = useMemo(
     () =>
       campaigns.filter(
-        (campaign) => campaign.status === "Active" || campaign.status === "Planning",
+        (campaign) =>
+          campaign.status === "Draft" ||
+          campaign.status === "Planning" ||
+          campaign.status === "Active",
       ),
     [campaigns],
   );
@@ -289,6 +305,7 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource, autoFetch }: Add
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setError(null);
     if (!form.name.trim() || !form.handle.trim()) {
       setError("Name and social handle are required.");
       return;
@@ -297,6 +314,17 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource, autoFetch }: Add
       setError("This handle is already in the CRM. Open the existing profile instead.");
       return;
     }
+    const nextFieldErrors: { followers?: string; rateCard?: string } = {};
+    if (hasNegativeNumber(form.followers)) {
+      nextFieldErrors.followers = "Followers cannot be negative.";
+    }
+    const rateCardError = validateRateCardInput(form.rateCard);
+    if (rateCardError) nextFieldErrors.rateCard = rateCardError;
+    if (nextFieldErrors.followers || nextFieldErrors.rateCard) {
+      setFieldErrors(nextFieldErrors);
+      return;
+    }
+    setFieldErrors({});
 
     const created = addKol({
       name: form.name.trim(),
@@ -313,7 +341,7 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource, autoFetch }: Add
         .filter(Boolean),
       region: form.region.trim(),
       tier: form.tier,
-      rateCard: form.rateCard.trim() || "$0",
+      rateCard: formatRateCard(form.rateCard),
       status: "active",
       notes: form.notes.trim() || undefined,
       profileUrl: form.profileUrl.trim() || undefined,
@@ -359,7 +387,7 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource, autoFetch }: Add
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+        <form onSubmit={handleSubmit} noValidate className="flex-1 min-h-0 flex flex-col">
           <div className="flex-1 overflow-auto scrollbar-thin p-6 space-y-5">
             <div>
               <Label htmlFor={uid + "-source"} hint="Fills platform, handle and link">
@@ -453,10 +481,10 @@ const AddKolDialog = ({ onClose, onOpenExisting, initialSource, autoFetch }: Add
                   ))}
                 </select>
               </div>
-              <Field id={uid + "-followers"} label="Followers" value={form.followers} onChange={(v) => update("followers", v)} placeholder="25K" />
+              <Field id={uid + "-followers"} label="Followers" value={form.followers} onChange={(v) => update("followers", v)} placeholder="25K" error={fieldErrors.followers} />
               <Field id={uid + "-whatsapp"} label="WhatsApp" value={form.whatsapp} onChange={(v) => update("whatsapp", v)} placeholder="+852 9123 4567" />
               <Field id={uid + "-email"} label="Email" type="email" value={form.email} onChange={(v) => update("email", v)} placeholder="jane@example.com" />
-              <Field id={uid + "-rate"} label="Rate card" value={form.rateCard} onChange={(v) => update("rateCard", v)} placeholder="$1,200" />
+              <Field id={uid + "-rate"} label="Rate card" value={form.rateCard} onChange={(v) => update("rateCard", v)} placeholder="HK$1,200" error={fieldErrors.rateCard} />
               <div>
                 <Label htmlFor={uid + "-tier"}>Tier</Label>
                 <select
@@ -652,6 +680,7 @@ const Field = ({
   type = "text",
   required,
   hint,
+  error,
 }: {
   id: string;
   label: string;
@@ -661,6 +690,7 @@ const Field = ({
   type?: string;
   required?: boolean;
   hint?: string;
+  error?: string;
 }) => (
   <div>
     <Label htmlFor={id} required={required} hint={hint}>
@@ -673,8 +703,15 @@ const Field = ({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:border-slate-400 focus:ring-2 focus:ring-slate-100 outline-none"
+      aria-invalid={error ? "true" : undefined}
+      className={
+        "w-full px-3 py-2.5 bg-white border rounded-lg text-sm focus:ring-2 focus:ring-slate-100 outline-none " +
+        (error
+          ? "border-rose-300 focus:border-rose-400"
+          : "border-slate-200 focus:border-slate-400")
+      }
     />
+    {error ? <p className="mt-1 text-xs text-rose-600">{error}</p> : null}
   </div>
 );
 

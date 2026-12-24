@@ -13,6 +13,8 @@ import { useSheets } from "@/context/SheetsContext";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { createWorkspaceRepo } from "@/services/supabaseRepo";
 import { reportSyncIssue, useActiveWorkspaceId } from "@/lib/workspaceStore";
+import { averagePostEr } from "@/utils/kolMetrics";
+import { formatRateCard } from "@/utils/format";
 import type {
   Kol,
   KolPostRecord,
@@ -57,6 +59,8 @@ interface KolContextValue {
   addKol: (input: NewKolInput) => Kol;
   updateKol: (id: number, partial: Partial<Kol>) => void;
   removeKol: (id: number) => void;
+  /** Deletes a KOL and persists the deletion. */
+  deleteKol: (id: number) => void;
   findByHandle: (handle: string) => Kol | undefined;
   getById: (id: number) => Kol | undefined;
   addPost: (kolId: number, post: KolPostRecord) => void;
@@ -66,19 +70,73 @@ interface KolContextValue {
 
 const KolContext = createContext<KolContextValue | null>(null);
 
-const DEFAULT_AVATAR = "https://i.pravatar.cc/150?img=45";
+const DEFAULT_AVATAR = "";
+const STORAGE_KEY = "legionone_kols_v1";
 
 const nextKolId = (existing: Kol[]): number =>
   existing.length === 0 ? 1 : Math.max(...existing.map((k) => k.id)) + 1;
 
-/** Mean ER across the posts that report one, rounded to 1 decimal. */
-const averageEr = (posts: KolPostRecord[]): number => {
-  const values = posts
-    .map((p) => p.metrics?.er)
-    .filter((er): er is number => typeof er === "number" && Number.isFinite(er));
-  if (values.length === 0) return 0;
-  const mean = values.reduce((sum, er) => sum + er, 0) / values.length;
-  return Math.round(mean * 10) / 10;
+const normalizeStoredKol = (raw: unknown): Kol | null => {
+  if (typeof raw !== "object" || raw === null) return null;
+  const kol = raw as Partial<Kol>;
+  if (
+    typeof kol.id !== "number" ||
+    !Number.isFinite(kol.id) ||
+    typeof kol.name !== "string" ||
+    typeof kol.handle !== "string"
+  ) {
+    return null;
+  }
+  const primaryPlatform = kol.primaryPlatform ?? "Instagram";
+  return {
+    ...(kol as Kol),
+    id: kol.id,
+    name: kol.name,
+    handle: kol.handle,
+    platforms:
+      Array.isArray(kol.platforms) && kol.platforms.length > 0
+        ? kol.platforms
+        : [primaryPlatform],
+    primaryPlatform,
+    followers:
+      typeof kol.followers === "number" && Number.isFinite(kol.followers)
+        ? kol.followers
+        : 0,
+    er: typeof kol.er === "number" && Number.isFinite(kol.er) ? kol.er : 0,
+    whatsapp: typeof kol.whatsapp === "string" ? kol.whatsapp : "",
+    email: typeof kol.email === "string" ? kol.email : "",
+    niches: Array.isArray(kol.niches) ? kol.niches : [],
+    region: typeof kol.region === "string" ? kol.region : "HK",
+    tier: (kol.tier ?? "Micro") as KolTier,
+    rateCard:
+      typeof kol.rateCard === "string" && kol.rateCard.trim()
+        ? formatRateCard(kol.rateCard)
+        : "HK$0",
+    source: kol.source ?? "inbound",
+    status: kol.status ?? "active",
+    rating: typeof kol.rating === "number" && Number.isFinite(kol.rating) ? kol.rating : 0,
+    tags: Array.isArray(kol.tags) ? kol.tags : [],
+    dateAdded:
+      typeof kol.dateAdded === "string" ? kol.dateAdded : new Date().toISOString(),
+    posts: Array.isArray(kol.posts) ? kol.posts : [],
+    avatar: typeof kol.avatar === "string" ? kol.avatar : "",
+  };
+};
+
+/** Reads locally stored KOLs, falling back to the seed when nothing is stored. */
+const loadKols = (): Kol[] => {
+  if (typeof window === "undefined") return seedKols;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return seedKols;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return seedKols;
+    return parsed
+      .map(normalizeStoredKol)
+      .filter((kol): kol is Kol => kol !== null);
+  } catch {
+    return seedKols;
+  }
 };
 
 /** The most recent `postDate` across the given posts (ISO strings sort lexically). */
@@ -91,7 +149,7 @@ const latestPostDate = (posts: KolPostRecord[]): string | undefined =>
 export const KolProvider = ({ children }: { children: ReactNode }) => {
   // In multi-tenant mode the workspace database holds the records — the
   // demo seed is never shown.
-  const [kols, setKols] = useState<Kol[]>(isSupabaseConfigured ? [] : seedKols);
+  const [kols, setKols] = useState<Kol[]>(isSupabaseConfigured ? [] : loadKols);
   // Guards against two records being created in the same tick, where the
   // state update has not been flushed yet.
   const assignedIds = useRef<Set<number>>(new Set());
@@ -105,6 +163,17 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
         : null,
     [activeWorkspaceId],
   );
+
+  // Persist every KOL change in local mode only; Supabase is the system of
+  // record in multi-tenant mode.
+  useEffect(() => {
+    if (isSupabaseConfigured || typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(kols));
+    } catch {
+      /* storage full or blocked — the session still works in memory */
+    }
+  }, [kols]);
 
   // Seed from the sheet once, the first time a snapshot arrives. Later
   // refreshes do not clobber local edits — the sheet is the write target,
@@ -161,7 +230,7 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
         niches: input.niches ?? [],
         region: input.region?.trim() ?? "HK",
         tier: input.tier ?? "Micro",
-        rateCard: input.rateCard ?? "$0",
+        rateCard: formatRateCard(input.rateCard ?? ""),
         source: input.source ?? "inbound",
         status: input.status ?? "active",
         rating: input.rating ?? 0,
@@ -194,12 +263,19 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
 
   const updateKol = useCallback(
     (id: number, partial: Partial<Kol>) => {
+      const normalized: Partial<Kol> = { ...partial };
+      if (typeof normalized.handle === "string") {
+        normalized.handle = normaliseHandle(normalized.handle);
+      }
+      if (typeof normalized.rateCard === "string") {
+        normalized.rateCard = formatRateCard(normalized.rateCard);
+      }
       setKols((prev) =>
-        prev.map((k) => (k.id === id ? { ...k, ...partial } : k)),
+        prev.map((k) => (k.id === id ? { ...k, ...normalized } : k)),
       );
       const current = kols.find((k) => k.id === id);
       if (current) {
-        const merged: Kol = { ...current, ...partial };
+        const merged: Kol = { ...current, ...normalized };
         push("kols", merged);
         if (repo) {
           void repo.saveKol(merged).catch((err: unknown) => {
@@ -214,7 +290,7 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
     [kols, push, repo],
   );
 
-  const removeKol = useCallback(
+  const deleteKol = useCallback(
     (id: number) => {
       setKols((prev) => prev.filter((k) => k.id !== id));
       removeRemote("kols", id);
@@ -229,6 +305,7 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
     },
     [removeRemote, repo],
   );
+  const removeKol = deleteKol;
 
   const findByHandle = useCallback(
     (handle: string): Kol | undefined => {
@@ -280,7 +357,7 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
       return {
         campaigns: new Set(posts.map((p) => p.campaignId)).size,
         postsLive: posts.length,
-        avgER: averageEr(posts),
+        avgER: averagePostEr(posts),
         lastPostDate: latestPostDate(posts),
       };
     },
@@ -316,6 +393,7 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
       addKol,
       updateKol,
       removeKol,
+      deleteKol,
       findByHandle,
       getById,
       addPost,
@@ -326,6 +404,7 @@ export const KolProvider = ({ children }: { children: ReactNode }) => {
       kols,
       addKol,
       updateKol,
+      deleteKol,
       removeKol,
       findByHandle,
       getById,

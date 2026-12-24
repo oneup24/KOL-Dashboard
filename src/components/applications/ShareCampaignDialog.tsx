@@ -1,5 +1,6 @@
 import { Copy, ExternalLink, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { useAuth } from "@/context/AuthContext";
 import type { Campaign } from "@/types";
 
 interface ShareCampaignDialogProps {
@@ -55,6 +56,7 @@ const ShareCampaignDialog = ({ campaign, onClose }: ShareCampaignDialogProps) =>
   const url = buildPublicUrl(campaign.slug);
   const previewUrl = buildPreviewUrl(campaign.slug);
   const atRoot = isServedFromRoot();
+  const { brandName } = useAuth();
   const [copied, setCopied] = useState<"preview" | "app" | "text" | null>(null);
   const uid = useId();
 
@@ -77,7 +79,8 @@ const ShareCampaignDialog = ({ campaign, onClose }: ShareCampaignDialogProps) =>
     }
   };
 
-  const dmText = `Hi! FX Creations here — we'd love to invite you to our ${campaign.name} KOL campaign.\n\nApply here: ${url}`;
+  const senderName = brandName.trim() || "Our team";
+  const dmText = `Hi! ${senderName} here — we'd love to invite you to our ${campaign.name} KOL campaign.\n\nApply here: ${url}`;
 
   return (
     <div

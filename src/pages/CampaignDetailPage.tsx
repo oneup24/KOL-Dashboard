@@ -19,18 +19,25 @@ import CampaignCockpitTable from "@/components/campaigns/CampaignCockpitTable";
 import CampaignFunnelStrip from "@/components/campaigns/CampaignFunnelStrip";
 import InviteKolDialog from "@/components/campaigns/InviteKolDialog";
 import PageHeader from "@/components/shared/PageHeader";
+import ProgressBar from "@/components/shared/ProgressBar";
 import SectionCard from "@/components/shared/SectionCard";
 import StatCard from "@/components/shared/StatCard";
 import StatusBadge from "@/components/shared/StatusBadge";
 import EmptyState from "@/components/shared/EmptyState";
+import { useAdSpend } from "@/context/AdSpendContext";
 import { useApplications } from "@/context/ApplicationsContext";
 import { useCampaigns } from "@/context/CampaignsContext";
+import { useSettlements } from "@/context/SettlementsContext";
+import { campaignMetrics } from "@/utils/campaignMetrics";
+import { formatHkd } from "@/utils/format";
 import type { KpiStat } from "@/types";
 
 const CampaignDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const { getById } = useCampaigns();
   const { applications } = useApplications();
+  const { settlements } = useSettlements();
+  const { adRows } = useAdSpend();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   /*
@@ -47,7 +54,15 @@ const CampaignDetailPage = () => {
     [applications, campaign],
   );
 
-  if (!campaign) {
+  const metrics = useMemo(
+    () =>
+      campaign
+        ? campaignMetrics(campaign, applications, settlements, adRows)
+        : null,
+    [campaign, applications, settlements, adRows],
+  );
+
+  if (!campaign || !metrics) {
     return (
       <SectionCard>
         <EmptyState
@@ -67,20 +82,14 @@ const CampaignDetailPage = () => {
     );
   }
 
-  const approved = applicationsForCampaign.filter((a) =>
-    ["Approved", "Product Ready", "Picked Up", "Brief Sent", "Content Live", "Completed"].includes(
-      a.status,
-    ),
-  ).length;
-  const live = applicationsForCampaign.filter(
-    (a) => a.status === "Content Live" || a.status === "Completed",
-  ).length;
   const target = Math.max(1, campaign.targetKolCount);
+  const approved = metrics.approvedCount;
+  const live = metrics.completedCount;
 
   const stats: KpiStat[] = [
     {
       title: "Applications",
-      value: String(applicationsForCampaign.length),
+      value: String(metrics.kolCount),
       change: `${applicationsForCampaign.filter((a) => a.status === "New").length} new`,
       isPositive: true,
       icon: Users,
@@ -131,6 +140,12 @@ const CampaignDetailPage = () => {
         actions={
           <>
             <StatusBadge status={campaign.status} />
+            <span
+              className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 tabular-nums"
+              title="Progress toward the KOL target"
+            >
+              {metrics.progressPct}% complete
+            </span>
             <button
               type="button"
               onClick={() => setInviteOpen(true)}
@@ -162,6 +177,56 @@ const CampaignDetailPage = () => {
           <StatCard key={stat.title} {...stat} />
         ))}
       </div>
+
+      <SectionCard
+        title="Budget vs Actual"
+        description="Actual spend combines linked ad rows, non-draft KOL payouts and any manual actual spend recorded on the campaign."
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="text-2xl font-bold text-slate-900 tabular-nums">
+            {formatHkd(metrics.actualSpendHkd)}
+            <span className="text-base font-medium text-slate-400"> / {formatHkd(metrics.budgetHkd)}</span>
+          </p>
+          <p className="text-sm font-medium text-slate-600 tabular-nums">
+            {metrics.budgetHkd > 0
+              ? `${metrics.budgetUsedPct}% of budget used`
+              : "No budget set"}
+          </p>
+        </div>
+        <ProgressBar value={metrics.budgetUsedPct} className="mt-3" />
+        <dl className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+          <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
+            <dt className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+              Ad rows
+            </dt>
+            <dd className="font-semibold text-slate-800 tabular-nums mt-0.5">
+              {formatHkd(metrics.linkedAdSpendHkd)}
+            </dd>
+            <dd className="text-[11px] text-slate-400">
+              {metrics.linkedAdRowCount} linked row{metrics.linkedAdRowCount === 1 ? "" : "s"}
+            </dd>
+          </div>
+          <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
+            <dt className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+              KOL payouts
+            </dt>
+            <dd className="font-semibold text-slate-800 tabular-nums mt-0.5">
+              {formatHkd(metrics.linkedPayoutHkd)}
+            </dd>
+            <dd className="text-[11px] text-slate-400">
+              {metrics.linkedPayoutCount} non-draft payout{metrics.linkedPayoutCount === 1 ? "" : "s"}
+            </dd>
+          </div>
+          <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
+            <dt className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+              Manual actual spend
+            </dt>
+            <dd className="font-semibold text-slate-800 tabular-nums mt-0.5">
+              {formatHkd(metrics.manualSpendHkd)}
+            </dd>
+          </div>
+        </dl>
+      </SectionCard>
 
       <CampaignAlertBar campaign={campaign} applications={applicationsForCampaign} />
 

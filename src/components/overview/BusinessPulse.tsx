@@ -4,9 +4,12 @@ import { Briefcase, Megaphone, TrendingUp } from "lucide-react";
 import CashflowSection from "@/components/overview/CashflowSection";
 import SectionCard from "@/components/shared/SectionCard";
 import ProgressBar from "@/components/shared/ProgressBar";
+import { useAdSpend } from "@/context/AdSpendContext";
+import { useApplications } from "@/context/ApplicationsContext";
 import { useCampaigns } from "@/context/CampaignsContext";
 import { useSalesCampaigns } from "@/context/SalesCampaignsContext";
 import { useSettlements } from "@/context/SettlementsContext";
+import { campaignMetrics } from "@/utils/campaignMetrics";
 import { formatHkd } from "@/utils/format";
 
 /**
@@ -18,8 +21,10 @@ import { formatHkd } from "@/utils/format";
  */
 const BusinessPulse = () => {
   const { campaigns } = useCampaigns();
+  const { applications } = useApplications();
   const { salesCampaigns } = useSalesCampaigns();
   const { settlements } = useSettlements();
+  const { adRows } = useAdSpend();
 
   const totals = useMemo(() => {
     let totalIn = 0;
@@ -97,22 +102,26 @@ const BusinessPulse = () => {
             <p className="text-sm text-slate-500">No campaign is currently active.</p>
           ) : (
             <div className="space-y-4">
-              {activeKolCampaigns.map((campaign) => (
-                <div key={campaign.id}>
-                  <div className="flex items-baseline justify-between gap-3 mb-1.5">
-                    <span className="text-sm font-medium text-slate-900 truncate">
-                      {campaign.name}
-                    </span>
-                    <span className="text-xs text-slate-500 tabular-nums shrink-0">
-                      {campaign.progress}%
-                    </span>
+              {activeKolCampaigns.map((campaign) => {
+                const metrics = campaignMetrics(campaign, applications, settlements, adRows);
+                return (
+                  <div key={campaign.id}>
+                    <div className="flex items-baseline justify-between gap-3 mb-1.5">
+                      <span className="text-sm font-medium text-slate-900 truncate">
+                        {campaign.name}
+                      </span>
+                      <span className="text-xs text-slate-500 tabular-nums shrink-0">
+                        {metrics.progressPct}%
+                      </span>
+                    </div>
+                    <ProgressBar value={metrics.progressPct} />
+                    <p className="text-xs text-slate-500 mt-1">
+                      {metrics.kolCount} KOL{metrics.kolCount === 1 ? "" : "s"} ·{" "}
+                      {formatHkd(metrics.budgetHkd)}
+                    </p>
                   </div>
-                  <ProgressBar value={campaign.progress} />
-                  <p className="text-xs text-slate-500 mt-1">
-                    {campaign.kols} KOL{campaign.kols === 1 ? "" : "s"} · {campaign.budget}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </SectionCard>

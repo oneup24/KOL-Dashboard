@@ -1,8 +1,11 @@
 import { ExternalLink, History, MapPin, Star } from "lucide-react";
 import type { Kol } from "@/types";
+import InitialsAvatar from "@/components/shared/InitialsAvatar";
 import PlatformBadge from "@/components/shared/PlatformBadge";
 import StatusBadge from "@/components/shared/StatusBadge";
 import { formatFollowers } from "@/data/seedKols";
+import { formatRateCard } from "@/utils/format";
+import { displayKolEr } from "@/utils/kolMetrics";
 import { socialProfileUrl } from "@/utils/kolUrl";
 
 interface KolCardProps {
@@ -34,13 +37,21 @@ const KolCard = ({ kol, onOpenProfile }: KolCardProps) => {
   const profileHref = socialProfileUrl(kol.primaryPlatform, kol.handle, kol.profileUrl);
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-5 hover:shadow-md transition-shadow flex flex-col">
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Open ${kol.name} profile`}
+      onClick={() => onOpenProfile(kol)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpenProfile(kol);
+        }
+      }}
+      className="bg-white rounded-xl shadow-sm border border-slate-100 p-5 hover:shadow-md transition-shadow flex flex-col cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066cc]/40"
+    >
       <div className="flex items-start gap-4 mb-4">
-        <img
-          src={kol.avatar}
-          alt={kol.name}
-          className="w-14 h-14 rounded-full border border-slate-200"
-        />
+        <InitialsAvatar name={kol.name} src={kol.avatar} className="w-14 h-14" />
         <div className="flex-1 min-w-0">
           <h4 className="font-semibold text-slate-800 truncate">{kol.name}</h4>
           <p className="text-xs text-slate-500 truncate">@{kol.handle}</p>
@@ -77,6 +88,7 @@ const KolCard = ({ kol, onOpenProfile }: KolCardProps) => {
             target="_blank"
             rel="noreferrer noopener"
             aria-label={"Open " + kol.name + " profile"}
+            onClick={(event) => event.stopPropagation()}
             className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900"
           >
             <ExternalLink size={12} /> Profile
@@ -127,11 +139,11 @@ const KolCard = ({ kol, onOpenProfile }: KolCardProps) => {
         </div>
         <div>
           <p className="text-[10px] uppercase tracking-wider text-slate-400">Eng. Rate</p>
-          <p className="font-semibold text-emerald-600 text-sm">{kol.er}%</p>
+          <p className="font-semibold text-emerald-600 text-sm">{displayKolEr(kol)}%</p>
         </div>
         <div>
           <p className="text-[10px] uppercase tracking-wider text-slate-400">Rate card</p>
-          <p className="font-semibold text-slate-800 text-sm">{kol.rateCard}</p>
+          <p className="font-semibold text-slate-800 text-sm">{formatRateCard(kol.rateCard)}</p>
         </div>
       </div>
 
@@ -142,7 +154,10 @@ const KolCard = ({ kol, onOpenProfile }: KolCardProps) => {
         </span>
         <button
           type="button"
-          onClick={() => onOpenProfile(kol)}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenProfile(kol);
+          }}
           className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md bg-slate-900 text-white hover:bg-slate-800"
         >
           <History size={12} /> Post history

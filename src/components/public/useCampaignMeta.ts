@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { PublicCampaign } from "@/types";
 
-const APP_TITLE = "FX Creations — KOL Dashboard";
+const APP_TITLE = "LegionOne — KOL Dashboard";
 
 /**
  * Creates or updates a `<meta>` tag in the document head.
@@ -31,7 +31,8 @@ export const useCampaignMeta = (campaign: PublicCampaign | undefined): void => {
   useEffect(() => {
     if (!campaign) return;
 
-    const title = `${campaign.productName} — FX Creations KOL Campaign`;
+    const brand = campaign.brandName?.trim() || "LegionOne";
+    const title = `${campaign.productName} — ${brand} KOL Campaign`;
     const description =
       campaign.productDescription?.trim() || campaign.campaignBrief?.trim() || "";
 

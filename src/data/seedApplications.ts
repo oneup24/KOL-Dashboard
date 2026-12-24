@@ -45,7 +45,7 @@ export const seedApplications: Application[] = [
     pickupStoreId: "mk",
     variantId: "ags-sand",
     approvedAt: "2026-10-06T03:10:00Z",
-    promoCode: "FX-SUM-003",
+    promoCode: "SUM-003",
     internalNotes: "Approved on the XHS audience split. Gift only, no fee.",
     customAnswers: {
       "q-shoot-window": "Evenings, any store in Mong Kok is fine.",
@@ -63,7 +63,7 @@ export const seedApplications: Application[] = [
     variantId: "ags-sand",
     approvedAt: "2026-10-03T14:20:00Z",
     productReadyAt: "2026-10-04T08:00:00Z",
-    promoCode: "FX-SUM-004",
+    promoCode: "SUM-004",
   },
   {
     id: "APP-20261001-5A19",
@@ -77,7 +77,7 @@ export const seedApplications: Application[] = [
     approvedAt: "2026-10-01T15:00:00Z",
     productReadyAt: "2026-10-02T07:30:00Z",
     pickedUpAt: "2026-10-04T10:00:00Z",
-    promoCode: "FX-SUM-007",
+    promoCode: "SUM-007",
   },
   {
     id: "APP-20260928-8C63",
@@ -92,7 +92,7 @@ export const seedApplications: Application[] = [
     productReadyAt: "2026-08-20T08:45:00Z",
     pickedUpAt: "2026-08-21T03:20:00Z",
     briefSentAt: "2026-08-26T11:00:00Z",
-    promoCode: "FX-BTS-007",
+    promoCode: "BTS-007",
   },
   {
     id: "APP-20260925-1F84",
@@ -108,7 +108,7 @@ export const seedApplications: Application[] = [
     pickedUpAt: "2026-08-15T05:10:00Z",
     briefSentAt: "2026-08-16T04:00:00Z",
     contentLiveAt: "2026-08-18T02:30:00Z",
-    promoCode: "FX-BTS-002",
+    promoCode: "BTS-002",
     postUrl: "https://www.tiktok.com/@marcus_travels/video/9021",
     postPlatform: "TikTok",
     postDate: "2026-08-18",
@@ -137,7 +137,7 @@ export const seedApplications: Application[] = [
     briefSentAt: "2026-08-08T03:00:00Z",
     contentLiveAt: "2026-08-24T01:45:00Z",
     completedAt: "2026-09-02T10:00:00Z",
-    promoCode: "FX-BTS-004",
+    promoCode: "BTS-004",
     postUrl: "https://www.instagram.com/p/ivy_bts/",
     postPlatform: "Instagram",
     postDate: "2026-08-24",
@@ -162,7 +162,7 @@ export const seedApplications: Application[] = [
     pickupStoreId: "tst",
     variantId: "ags-series",
     approvedAt: "2026-10-09T02:30:00Z",
-    promoCode: "FX-Q4B-006",
+    promoCode: "Q4B-006",
     discountValue: "10%",
     customAnswers: {
       "q-scenarios": "Commute, gym session and a weekend market.",
